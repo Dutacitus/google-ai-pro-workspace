@@ -17,6 +17,8 @@ import { TemplateFormFields } from './TemplateFormFields';
 
 export interface RenderedTemplateItem {
   tpl: PromptTemplate;
+  activeContent: string;
+  isBilingual: boolean;
   resolvedMediaType: TemplateMediaType;
   resolvedLang: 'zh' | 'en';
   rendered: string;
@@ -41,7 +43,8 @@ interface TemplateCardProps {
     category?: TemplateCategory,
     description?: string,
     outputLang?: 'zh' | 'en',
-    mediaType?: TemplateMediaType
+    mediaType?: TemplateMediaType,
+    enContent?: string
   ) => void;
   onDeleteTemplate: (id: string) => void;
   onTranslateBriefWithGemini?: (
@@ -78,6 +81,8 @@ export const TemplateCard = memo(function TemplateCard({
 }: TemplateCardProps) {
   const {
     tpl,
+    activeContent,
+    isBilingual,
     resolvedMediaType,
     resolvedLang,
     rendered,
@@ -108,7 +113,7 @@ export const TemplateCard = memo(function TemplateCard({
 
   const startEdit = () => {
     setEditName(tpl.name);
-    setEditContent(tpl.content);
+    setEditContent(activeContent);
     setEditTargetToolId(tpl.targetToolId || 'gemini');
     setEditMediaType(resolvedMediaType);
     setEditCategory(tpl.category ?? DOMAIN_DEFAULT_CATEGORY[resolvedMediaType]);
@@ -129,15 +134,19 @@ export const TemplateCard = memo(function TemplateCard({
 
   const handleSaveEdit = () => {
     if (!editName.trim() || !editContent.trim()) return;
+    const editingEnVariant = isBilingual && resolvedLang === 'en';
+    const nextContent = editingEnVariant ? tpl.content : editContent.trim();
+    const nextEnContent = editingEnVariant ? editContent.trim() : tpl.enContent;
     onUpdateTemplate(
       tpl.id,
       editName.trim(),
-      editContent.trim(),
+      nextContent,
       editTargetToolId,
       editCategory,
       editDescription.trim() || undefined,
       editOutputLang === 'auto' ? undefined : editOutputLang,
-      editMediaType
+      editMediaType,
+      nextEnContent
     );
     setIsEditing(false);
   };

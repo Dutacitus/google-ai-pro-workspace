@@ -133,6 +133,7 @@ export interface PromptTemplate {
   id: string;
   name: string;
   content: string;
+  enContent?: string;
   targetToolId?: ToolId;
   mediaType?: TemplateMediaType;
   category?: TemplateCategory;
@@ -188,6 +189,8 @@ export type ComposeTransition =
   | 'none';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
+
+export type DirectPromptLang = 'zh' | 'en';
 
 export type QueueTargetTool = 'flow' | 'flowmusic';
 

@@ -132,7 +132,7 @@ export function TemplateFormFields({
           style={{ width: 84, fontSize: 11, background: 'var(--bg)' }}
           title="模板输出语言（影响预设词的翻译方式）"
         >
-          <option value="auto">自动语言</option>
+          <option value="auto">随设置(默认中)</option>
           <option value="zh">中文脚本文</option>
           <option value="en">EN 纯英文</option>
         </select>

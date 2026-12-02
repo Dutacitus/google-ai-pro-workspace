@@ -35,6 +35,7 @@ import {
   pushRecentPrompt,
   recordDailyUsage,
   renderTemplate,
+  resolveTemplateVariant,
   restoreProjectMedia,
   sanitizeBriefByProject,
   sanitizeBriefPresets,
@@ -261,77 +262,107 @@ describe('DEFAULT_PROMPT_TEMPLATES and mergeDefaultTemplates', () => {
       'research'
     ]);
     const domainCounts = { video: 0, music: 0, image: 0, text: 0 };
+    let bilingualCount = 0;
     for (const tpl of DEFAULT_PROMPT_TEMPLATES) {
       expect(tpl.id.startsWith('tpl-')).toBe(true);
       expect(tpl.mediaType && tpl.mediaType in domainCounts).toBe(true);
       domainCounts[tpl.mediaType!] += 1;
       expect(tpl.category && allowedCategories.has(tpl.category)).toBe(true);
       expect((tpl.description ?? '').trim().length).toBeGreaterThan(0);
-      expect(tpl.outputLang === 'zh' || tpl.outputLang === 'en').toBe(true);
+      expect(tpl.outputLang).toBe('zh');
+      if (tpl.enContent?.trim()) bilingualCount += 1;
       expect(tpl.name).not.toMatch(/\{\{[^}]+\}\}/);
       expect(tpl.description).not.toMatch(/\{\{[^}]+\}\}/);
     }
     expect(domainCounts).toEqual({ video: 18, music: 14, image: 5, text: 2 });
+    expect(bilingualCount).toBe(13);
   });
 
-  it('audits all 39 built-in templates for clean rendering, zero leaks, bilingual preset purity, and quality score', () => {
+  it('audits all 39 built-in templates in Chinese default and 13 bilingual variants in English mode', () => {
     for (const tpl of DEFAULT_PROMPT_TEMPLATES) {
-      const lang = tpl.outputLang ?? 'zh';
-      const minimalOut = renderTemplate(
-        tpl.content,
-        {
-          topic: lang === 'en' ? 'Solo explorer in misty pine forest' : '雾松林里的独行旅人'
-        },
-        undefined,
-        { locale: lang, mediaType: tpl.mediaType }
-      );
-      expect(minimalOut).not.toMatch(/\{\{[^}]+\}\}/);
-      expect(minimalOut).not.toMatch(/\{\{#[^}]+\}\}/);
-      expect(minimalOut).not.toMatch(/\{\{\/[^}]+\}\}/);
-      expect(minimalOut).not.toContain(',,');
-      expect(minimalOut).not.toContain('，，');
-      expect(minimalOut).not.toContain('Opening beat:');
-      expect(minimalOut).not.toContain('Starting frame:');
-      expect(minimalOut).not.toContain('Exit bridge cue:');
-      if (lang === 'en') {
-        expect(minimalOut).not.toMatch(/[\u4e00-\u9fff]/);
-      }
-
+      const zhVariant = resolveTemplateVariant(tpl, 'zh');
+      expect(zhVariant.lang).toBe('zh');
       const isMusic = tpl.mediaType === 'music';
-      const richOut = renderTemplate(
-        tpl.content,
+
+      const minimalZh = renderTemplate(
+        zhVariant.content,
+        { topic: '雾松林里的独行旅人' },
+        undefined,
+        { locale: 'zh', mediaType: tpl.mediaType }
+      );
+      expect(minimalZh).not.toMatch(/\{\{[^}]+\}\}/);
+      expect(minimalZh).not.toMatch(/\{\{#[^}]+\}\}/);
+      expect(minimalZh).not.toMatch(/\{\{\/[^}]+\}\}/);
+      expect(minimalZh).not.toContain(',,');
+      expect(minimalZh).not.toContain('，，');
+      expect(minimalZh).not.toContain('Opening beat:');
+      expect(minimalZh).not.toContain('Starting frame:');
+      expect(minimalZh).not.toContain('Exit bridge cue:');
+
+      const richZh = renderTemplate(
+        zhVariant.content,
         {
-          topic: lang === 'en' ? 'Neon midnight rain over quiet alley' : '霓虹雨夜穿行的信使',
+          topic: '霓虹雨夜穿行的信使',
           style: isMusic ? 'Lo-Fi 治愈' : '赛博霓虹',
-          subject:
-            lang === 'en'
-              ? isMusic
-                ? 'warm Rhodes piano and crisp brushed snare'
-                : 'drenched courier in matte raincoat'
-              : '穿哑光雨衣的湿漉信使',
-          scene: lang === 'en' ? 'narrow back-alley puddle reflections' : '窄巷积水倒影',
+          subject: isMusic ? '温暖电钢旋律与松弛鼓点' : '穿哑光雨衣的湿漉信使',
+          scene: '窄巷积水倒影',
           mood: '紧张悬疑',
           aspectRatio: '16:9',
           shotCount: 6,
           avoid: isMusic ? '纯器乐无人声、无刺耳失真爆音' : '无文字水印、防人脸变形'
         },
         undefined,
-        { locale: lang, mediaType: tpl.mediaType }
+        { locale: 'zh', mediaType: tpl.mediaType }
       );
-      expect(richOut).not.toMatch(/\{\{[^}]+\}\}/);
-      expect(richOut).not.toContain(',,');
-      expect(richOut).not.toContain('，，');
-      if (lang === 'en') {
-        expect(richOut).not.toMatch(/[\u4e00-\u9fff]/);
-        expect(evaluatePromptQuality(richOut, 'en').score).toBeGreaterThanOrEqual(80);
+      expect(richZh).not.toMatch(/\{\{[^}]+\}\}/);
+      expect(richZh).not.toContain(',,');
+      expect(richZh).not.toContain('，，');
+      if (zhVariant.isBilingual) {
+        expect(evaluatePromptQuality(minimalZh, 'zh').score).toBeGreaterThanOrEqual(80);
+        expect(evaluatePromptQuality(richZh, 'zh').score).toBeGreaterThanOrEqual(80);
+
+        const enVariant = resolveTemplateVariant(tpl, 'en');
+        expect(enVariant.lang).toBe('en');
+        const minimalEn = renderTemplate(
+          enVariant.content,
+          { topic: 'Solo explorer in misty pine forest' },
+          undefined,
+          { locale: 'en', mediaType: tpl.mediaType }
+        );
+        expect(minimalEn).not.toMatch(/\{\{[^}]+\}\}/);
+        expect(minimalEn).not.toMatch(/[\u4e00-\u9fff]/);
+        expect(minimalEn).not.toContain(',,');
+
+        const richEn = renderTemplate(
+          enVariant.content,
+          {
+            topic: 'Neon midnight rain over quiet alley',
+            style: isMusic ? 'Lo-Fi 治愈' : '赛博霓虹',
+            subject: isMusic
+              ? 'warm Rhodes piano and crisp brushed snare'
+              : 'drenched courier in matte raincoat',
+            scene: 'narrow back-alley puddle reflections',
+            mood: '紧张悬疑',
+            aspectRatio: '16:9',
+            shotCount: 6,
+            avoid: isMusic ? '纯器乐无人声、无刺耳失真爆音' : '无文字水印、防人脸变形'
+          },
+          undefined,
+          { locale: 'en', mediaType: tpl.mediaType }
+        );
+        expect(richEn).not.toMatch(/\{\{[^}]+\}\}/);
+        expect(richEn).not.toContain(',,');
+        expect(richEn).not.toMatch(/[\u4e00-\u9fff]/);
+        expect(evaluatePromptQuality(richEn, 'en').score).toBeGreaterThanOrEqual(80);
       }
     }
   });
 
-  it('auto-upgrades unmodified v1/v2 legacy templates and preserves user edits and outputLang', () => {
+  it('auto-upgrades unmodified v1/v2/v4 legacy templates to default Chinese with enContent and preserves user edits', () => {
     const v1Content = LEGACY_DEFAULT_TEMPLATE_CONTENTS['tpl-gemini-storyboard'][0];
-    const v2List = LEGACY_DEFAULT_TEMPLATE_CONTENTS['tpl-flow-cinematic'];
-    const v2Content = v2List[v2List.length - 1];
+    const v4FlowList = LEGACY_DEFAULT_TEMPLATE_CONTENTS['tpl-flow-cinematic'];
+    const v4FlowContent = v4FlowList[v4FlowList.length - 1];
+    const v4LofiContent = LEGACY_DEFAULT_TEMPLATE_CONTENTS['tpl-flowmusic-lofi-chill'][0];
     const merged = mergeDefaultTemplates(
       [
         {
@@ -342,15 +373,24 @@ describe('DEFAULT_PROMPT_TEMPLATES and mergeDefaultTemplates', () => {
         },
         {
           id: 'tpl-flow-cinematic',
-          name: 'V2 Flow',
-          content: v2Content,
-          targetToolId: 'flow'
+          name: 'V4 EN Flow',
+          content: v4FlowContent,
+          targetToolId: 'flow',
+          outputLang: 'en'
+        },
+        {
+          id: 'tpl-flowmusic-lofi-chill',
+          name: 'V4 EN LoFi',
+          content: v4LofiContent,
+          targetToolId: 'flowmusic',
+          outputLang: 'en'
         },
         {
           id: 'tpl-flow-transition-clip',
           name: 'My Custom Continuity',
           content: 'User customized continuity prompt {{主题}}',
-          targetToolId: 'flow'
+          targetToolId: 'flow',
+          outputLang: 'en'
         }
       ],
       DEFAULT_PROMPT_TEMPLATES,
@@ -358,17 +398,22 @@ describe('DEFAULT_PROMPT_TEMPLATES and mergeDefaultTemplates', () => {
     );
 
     expect(merged.migrated).toBe(true);
-    expect(merged.templates.length).toBeGreaterThanOrEqual(22);
+    expect(merged.templates.length).toBeGreaterThanOrEqual(39);
 
     const upgradedV1 = merged.templates.find((t) => t.id === 'tpl-gemini-storyboard');
     const latestV1 = DEFAULT_PROMPT_TEMPLATES.find((t) => t.id === 'tpl-gemini-storyboard');
     expect(upgradedV1?.content).toBe(latestV1?.content);
     expect(upgradedV1?.outputLang).toBe('zh');
 
-    const upgradedV2 = merged.templates.find((t) => t.id === 'tpl-flow-cinematic');
-    const latestV2 = DEFAULT_PROMPT_TEMPLATES.find((t) => t.id === 'tpl-flow-cinematic');
-    expect(upgradedV2?.content).toBe(latestV2?.content);
-    expect(upgradedV2?.outputLang).toBe('en');
+    const upgradedFlow = merged.templates.find((t) => t.id === 'tpl-flow-cinematic');
+    const latestFlow = DEFAULT_PROMPT_TEMPLATES.find((t) => t.id === 'tpl-flow-cinematic');
+    expect(upgradedFlow?.content).toBe(latestFlow?.content);
+    expect(upgradedFlow?.enContent).toBe(v4FlowContent);
+    expect(upgradedFlow?.outputLang).toBe('zh');
+
+    const upgradedLofi = merged.templates.find((t) => t.id === 'tpl-flowmusic-lofi-chill');
+    expect(upgradedLofi?.outputLang).toBe('zh');
+    expect(upgradedLofi?.enContent).toBe(v4LofiContent);
 
     const custom = merged.templates.find((t) => t.id === 'tpl-flow-transition-clip');
     expect(custom?.content).toBe('User customized continuity prompt {{主题}}');
@@ -638,12 +683,13 @@ describe('sanitizeImportedBackup', () => {
         {
           id: 't1',
           name: 'Valid',
-          content: 'Hello',
+          content: '你好世界',
+          enContent: 'Hello',
           targetToolId: 'flow',
           category: 'continuity',
           description: 'Smooth transition prompt',
           tags: ['衔接', '  ', '转场'],
-          outputLang: 'en'
+          outputLang: 'zh'
         },
         {
           id: 't3',
@@ -677,6 +723,7 @@ describe('sanitizeImportedBackup', () => {
       autoOrganizeDownloads: true,
       autoSubmitOnDispatch: false,
       floatingDockEnabled: false,
+      directPromptLang: 'en',
       remoteUrl: 'http://insecure.example.com/rules.json'
     });
 
@@ -685,12 +732,13 @@ describe('sanitizeImportedBackup', () => {
       {
         id: 't1',
         name: 'Valid',
-        content: 'Hello',
+        content: '你好世界',
+        enContent: 'Hello',
         targetToolId: 'flow',
         category: 'continuity',
         description: 'Smooth transition prompt',
         tags: ['衔接', '转场'],
-        outputLang: 'en'
+        outputLang: 'zh'
       },
       {
         id: 't3',
@@ -705,7 +753,11 @@ describe('sanitizeImportedBackup', () => {
     expect(sanitized?.autoOrganizeDownloads).toBe(true);
     expect(sanitized?.autoSubmitOnDispatch).toBe(false);
     expect(sanitized?.floatingDockEnabled).toBe(false);
+    expect(sanitized?.directPromptLang).toBe('en');
     expect(sanitized?.remoteRulesUrl).toBeUndefined();
+
+    const badDirectLang = sanitizeImportedBackup({ directPromptLang: 'jp' });
+    expect(badDirectLang?.directPromptLang).toBeUndefined();
   });
 });
 
@@ -772,12 +824,17 @@ describe('project media list hide and restore helpers', () => {
 });
 
 describe('inferTemplateOutputLang and buildGeminiTranslatePrompt', () => {
-  it('infers EN for both flow and flowmusic (regression guard against flow-music typo)', () => {
-    expect(inferTemplateOutputLang('flow')).toBe('en');
-    expect(inferTemplateOutputLang('flowmusic')).toBe('en');
+  it('defaults to zh and only infers en for flow/flowmusic when global directPromptLang is en', () => {
+    expect(inferTemplateOutputLang('flow')).toBe('zh');
+    expect(inferTemplateOutputLang('flowmusic')).toBe('zh');
     expect(inferTemplateOutputLang('gemini')).toBe('zh');
     expect(inferTemplateOutputLang('notebooklm')).toBe('zh');
     expect(inferTemplateOutputLang(undefined)).toBe('zh');
+
+    expect(inferTemplateOutputLang('flow', 'en')).toBe('en');
+    expect(inferTemplateOutputLang('flowmusic', 'en')).toBe('en');
+    expect(inferTemplateOutputLang('gemini', 'en')).toBe('zh');
+    expect(inferTemplateOutputLang('notebooklm', 'en')).toBe('zh');
   });
 
   it('builds idiomatic Gemini translation prompts tailored to Flow and Flow Music', () => {

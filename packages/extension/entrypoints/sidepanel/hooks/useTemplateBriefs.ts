@@ -3,6 +3,7 @@ import {
   BriefPreset,
   buildGeminiTranslatePrompt,
   DEFAULT_PROMPT_TEMPLATES,
+  DirectPromptLang,
   inferTemplateMediaType,
   inferTemplateOutputLang,
   LEGACY_DEFAULT_TEMPLATE_CONTENTS,
@@ -48,6 +49,7 @@ function downloadJsonFile(filename: string, payload: unknown): void {
 interface UseTemplateBriefsOptions {
   currentProject: string;
   currentProjectRef: React.MutableRefObject<string>;
+  directPromptLang: DirectPromptLang;
   setDraft: (text: string) => void;
   setActiveTab: (tab: 'workspace' | 'storyboard' | 'archives' | 'settings') => void;
   dispatchTextTo: (
@@ -61,11 +63,14 @@ interface UseTemplateBriefsOptions {
 export function useTemplateBriefs({
   currentProject,
   currentProjectRef,
+  directPromptLang,
   setDraft,
   setActiveTab,
   dispatchTextTo,
   showToast
 }: UseTemplateBriefsOptions) {
+  const directPromptLangRef = useRef(directPromptLang);
+  directPromptLangRef.current = directPromptLang;
   const [templates, setTemplates] = useState<PromptTemplate[]>(DEFAULT_PROMPT_TEMPLATES);
   const [pinnedTemplateIds, setPinnedTemplateIds] = useState<string[]>([]);
   const [briefByProject, setBriefByProject] = useState<Record<string, TemplateBrief>>({});
@@ -413,7 +418,8 @@ export function useTemplateBriefs({
       mediaType?: TemplateMediaType
     ) => {
       const cleanDesc = description?.trim();
-      const resolvedOutputLang = outputLang ?? inferTemplateOutputLang(targetToolId);
+      const resolvedOutputLang =
+        outputLang ?? inferTemplateOutputLang(targetToolId, directPromptLangRef.current);
       const resolvedMediaType =
         mediaType ?? inferTemplateMediaType({ category, targetToolId });
       const next: PromptTemplate[] = [
@@ -446,10 +452,13 @@ export function useTemplateBriefs({
       category?: TemplateCategory,
       description?: string,
       outputLang?: 'zh' | 'en',
-      mediaType?: TemplateMediaType
+      mediaType?: TemplateMediaType,
+      enContent?: string
     ) => {
       const cleanDesc = description?.trim();
-      const resolvedOutputLang = outputLang ?? inferTemplateOutputLang(targetToolId);
+      const cleanEnContent = enContent?.trim();
+      const resolvedOutputLang =
+        outputLang ?? inferTemplateOutputLang(targetToolId, directPromptLangRef.current);
       const resolvedMediaType =
         mediaType ?? inferTemplateMediaType({ category, targetToolId });
       const next = templatesRef.current.map((t) =>
@@ -458,6 +467,7 @@ export function useTemplateBriefs({
               ...t,
               name,
               content,
+              ...(cleanEnContent ? { enContent: cleanEnContent } : {}),
               targetToolId,
               mediaType: resolvedMediaType,
               category,

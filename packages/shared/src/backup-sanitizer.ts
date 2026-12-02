@@ -2,6 +2,7 @@ import { ALLOWED_TEMPLATE_CATEGORIES, ALLOWED_TEMPLATE_MEDIA_TYPES } from './tem
 import {
   BriefPreset,
   CustomToolsState,
+  DirectPromptLang,
   PromptTemplate,
   TemplateAspectRatio,
   TemplateBrief,
@@ -15,6 +16,7 @@ import {
 
 const VALID_ASPECT_RATIOS = new Set<TemplateAspectRatio>(['16:9', '9:16', '1:1', '2.39:1']);
 const VALID_THEME_MODES = new Set<ThemeMode>(['system', 'dark', 'light']);
+const VALID_DIRECT_LANGS = new Set<DirectPromptLang>(['zh', 'en']);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -175,12 +177,15 @@ function sanitizeTemplateList(raw: unknown): PromptTemplate[] {
             .map((tag) => tag.trim())
             .slice(0, 8)
         : undefined;
+      const cleanEnContent =
+        typeof t.enContent === 'string' && t.enContent.trim().length > 0 ? t.enContent : undefined;
       const cleanOutputLang: 'zh' | 'en' | undefined =
         t.outputLang === 'zh' || t.outputLang === 'en' ? t.outputLang : undefined;
       return {
         id: String(t.id).trim(),
         name: String(t.name).trim(),
         content: String(t.content),
+        ...(cleanEnContent ? { enContent: cleanEnContent } : {}),
         ...(typeof t.targetToolId === 'string' && t.targetToolId.trim()
           ? { targetToolId: t.targetToolId.trim() as ToolId }
           : {}),
@@ -250,6 +255,7 @@ export interface SanitizedBackupUpdates {
   autoSubmitOnDispatch?: boolean;
   floatingDockEnabled?: boolean;
   themeMode?: ThemeMode;
+  directPromptLang?: DirectPromptLang;
   remoteRulesUrl?: string;
 }
 
@@ -353,6 +359,12 @@ export function sanitizeImportedBackup(raw: unknown): SanitizedBackupUpdates | n
   }
   if (typeof parsed.themeMode === 'string' && VALID_THEME_MODES.has(parsed.themeMode as ThemeMode)) {
     updates.themeMode = parsed.themeMode as ThemeMode;
+  }
+  if (
+    typeof parsed.directPromptLang === 'string' &&
+    VALID_DIRECT_LANGS.has(parsed.directPromptLang as DirectPromptLang)
+  ) {
+    updates.directPromptLang = parsed.directPromptLang as DirectPromptLang;
   }
   const rawRemoteUrl =
     typeof parsed.remoteUrl === 'string'

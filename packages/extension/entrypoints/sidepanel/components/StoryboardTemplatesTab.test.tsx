@@ -27,10 +27,12 @@ function createDefaultProps(
     briefPresets: [],
     pinnedTemplateIds: [],
     storyboardItems: [],
+    directPromptLang: 'zh',
     templates: DEFAULT_PROMPT_TEMPLATES.slice(0, 4),
     tools: DEFAULT_TOOLS,
     autoSubmitOnDispatch: false,
     isWorking: false,
+    onDirectPromptLangChange: vi.fn(),
     onUpdateTemplateBrief: vi.fn(),
     onBriefBlur: vi.fn(),
     onResetBriefExtras: vi.fn(),
@@ -178,34 +180,60 @@ describe('StoryboardTemplatesTab UI', () => {
     expect(textarea.value).toContain('{{#画幅}}');
   });
 
-  it('infers EN badge for flowmusic without outputLang and triggers 1-click Gemini EN translation', () => {
+  it('defaults direct templates to pure Chinese with zero warning, and switches cleanly to EN mode', () => {
+    const onDirectPromptLangChange = vi.fn();
+    const keyframeTpl = DEFAULT_PROMPT_TEMPLATES.find((t) => t.id === 'tpl-flow-image-keyframe')!;
     const flowMusicCustom: PromptTemplate = {
       id: 'custom-tpl-music-1',
       name: '自建 Flow Music 配乐',
-      content: 'Instrumental soundtrack for {{主题}}, style {{风格}}',
+      content: '纯器乐配乐，主题「{{主题}}」，风格 {{风格}}',
+      enContent: 'Instrumental soundtrack for {{主题}}, style {{风格}}',
       targetToolId: 'flowmusic'
-      // intentionally omit outputLang to test inferTemplateOutputLang('flowmusic') === 'en'
     };
     const onTranslateBriefWithGemini = vi.fn();
 
-    render(
+    const { rerender } = render(
       <StoryboardTemplatesTab
         {...createDefaultProps({
-          templates: [flowMusicCustom],
-          templateBrief: { topic: '雨夜孤独快递员', style: '赛博霓虹' },
+          directPromptLang: 'zh',
+          templates: [keyframeTpl, flowMusicCustom],
+          templateBrief: { topic: '中式天宫场景', style: '电影写实' },
+          onDirectPromptLangChange,
           onTranslateBriefWithGemini
         })}
       />
     );
 
-    expect(screen.getByText('EN')).toBeTruthy();
-    // Quality badge should be visible on the card
-    expect(screen.getByText(/(高密度|良好|待补充)\s+\d+/)).toBeTruthy();
+    // Default Chinese mode: no EN badge on cards and no mixed-language warning box
+    expect(screen.queryByText('EN', { selector: 'span.tpl-lang-badge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '用 Gemini 将当前中文构想润色翻译为英文' })).toBeNull();
+    expect(screen.getByText(/电影级高精度定妆关键帧静帧/)).toBeTruthy();
 
-    const translateBtn = screen.getByRole('button', {
+    // Switching top-bar toggle to EN calls callback
+    fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(onDirectPromptLangChange).toHaveBeenCalledWith('en');
+
+    // Re-render in EN mode: switches both bilingual templates to EN, shows warning & 1-click Gemini EN button
+    rerender(
+      <StoryboardTemplatesTab
+        {...createDefaultProps({
+          directPromptLang: 'en',
+          templates: [keyframeTpl, flowMusicCustom],
+          templateBrief: { topic: '雨夜孤独快递员', style: '赛博霓虹' },
+          onDirectPromptLangChange,
+          onTranslateBriefWithGemini
+        })}
+      />
+    );
+
+    expect(screen.getAllByText('EN', { selector: 'span.tpl-lang-badge' })).toHaveLength(2);
+    expect(screen.getByText(/Ultra-detailed cinematic reference keyframe still/)).toBeTruthy();
+    expect(screen.getAllByText(/(高密度|良好|待补充)\s+\d+/).length).toBeGreaterThanOrEqual(2);
+
+    const translateBtns = screen.getAllByRole('button', {
       name: '用 Gemini 将当前中文构想润色翻译为英文'
     });
-    fireEvent.click(translateBtn);
+    fireEvent.click(translateBtns[1]);
     expect(onTranslateBriefWithGemini).toHaveBeenCalledTimes(1);
     expect(onTranslateBriefWithGemini.mock.calls[0][0].id).toBe('custom-tpl-music-1');
   });

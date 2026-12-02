@@ -8,6 +8,7 @@ import {
   TemplatePresetOption
 } from './default-rules';
 import {
+  DirectPromptLang,
   PromptQualityReport,
   PromptTemplate,
   QueueTargetTool,
@@ -357,17 +358,25 @@ export function mergeDefaultTemplates(
       const nextOutputLang = isUntouchedPreV4
         ? def.outputLang
         : existing.outputLang ?? def.outputLang;
+      const nextEnContent =
+        existing.enContent ??
+        (def.enContent &&
+        (trimmedExisting === def.content.trim() || trimmedExisting === def.enContent.trim())
+          ? def.enContent
+          : undefined);
       if (
         nextMediaType !== existing.mediaType ||
         nextCategory !== existing.category ||
         nextDescription !== existing.description ||
         nextTags !== existing.tags ||
-        nextOutputLang !== existing.outputLang
+        nextOutputLang !== existing.outputLang ||
+        nextEnContent !== existing.enContent
       ) {
         migrated = true;
       }
       mergedBuiltIns.push({
         ...existing,
+        ...(nextEnContent ? { enContent: nextEnContent } : {}),
         ...(nextMediaType ? { mediaType: nextMediaType } : {}),
         ...(nextCategory ? { category: nextCategory } : {}),
         ...(nextDescription ? { description: nextDescription } : {}),
@@ -491,9 +500,32 @@ export function inferTemplateMediaType(
   }
 }
 
-/** 推断模板的默认输出语言（Flow / Flow Music 默认纯英文，其余默认中文） */
-export function inferTemplateOutputLang(targetToolId?: ToolId): 'zh' | 'en' {
-  return targetToolId === 'flow' || targetToolId === 'flowmusic' ? 'en' : 'zh';
+/** 推断模板的默认输出语言（默认全部中文，仅当用户切换为 EN 且目标为 Flow/Flow Music 时默认英文） */
+export function inferTemplateOutputLang(
+  targetToolId?: ToolId,
+  defaultDirectLang: DirectPromptLang = 'zh'
+): 'zh' | 'en' {
+  return defaultDirectLang === 'en' && (targetToolId === 'flow' || targetToolId === 'flowmusic')
+    ? 'en'
+    : 'zh';
+}
+
+/** 根据用户全局直发语言偏好解析当前模板应使用的文本变体与语言 */
+export function resolveTemplateVariant(
+  tpl: PromptTemplate,
+  directPromptLang: DirectPromptLang = 'zh'
+): { content: string; lang: 'zh' | 'en'; isBilingual: boolean } {
+  const enText = tpl.enContent?.trim();
+  if (enText) {
+    return directPromptLang === 'en'
+      ? { content: tpl.enContent!, lang: 'en', isBilingual: true }
+      : { content: tpl.content, lang: 'zh', isBilingual: true };
+  }
+  return {
+    content: tpl.content,
+    lang: tpl.outputLang ?? inferTemplateOutputLang(tpl.targetToolId, directPromptLang),
+    isBilingual: false
+  };
 }
 
 /** 生成「把当前创作简报润色/翻译为纯英文提示词」的 Gemini 派发指令 */

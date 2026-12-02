@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_QUICK_PRESET_TOOLS,
+  DirectPromptLang,
   PageCompatibilityReport,
   StorageStatus,
   ThemeMode,
@@ -22,6 +23,7 @@ interface SettingsTabProps {
   autoSubmitOnDispatch: boolean;
   floatingDockEnabled: boolean;
   themeMode?: ThemeMode;
+  directPromptLang?: DirectPromptLang;
   remoteUrl: string;
   storageStatus: StorageStatus | null;
   isWorking: boolean;
@@ -30,6 +32,7 @@ interface SettingsTabProps {
   onAutoSubmitChange: (value: boolean) => void;
   onFloatingDockChange: (value: boolean) => void;
   onThemeModeChange?: (mode: ThemeMode) => void;
+  onDirectPromptLangChange?: (lang: DirectPromptLang) => void;
   onToggleToolVisibility: (toolId: ToolId) => void;
   onMoveTool: (toolId: ToolId, direction: -1 | 1) => void;
   onAddCustomTool: (
@@ -60,6 +63,7 @@ export function SettingsTab({
   autoSubmitOnDispatch,
   floatingDockEnabled,
   themeMode = 'system',
+  directPromptLang = 'zh',
   remoteUrl,
   storageStatus,
   isWorking,
@@ -68,6 +72,7 @@ export function SettingsTab({
   onAutoSubmitChange,
   onFloatingDockChange,
   onThemeModeChange,
+  onDirectPromptLangChange,
   onToggleToolVisibility,
   onMoveTool,
   onAddCustomTool,
@@ -251,42 +256,79 @@ export function SettingsTab({
         </div>
       </div>
 
-      {/* 1.5 外观主题 */}
-      {onThemeModeChange && (
+      {/* 1.5 外观主题与直发模板语言 */}
+      {(onThemeModeChange || onDirectPromptLangChange) && (
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 11 }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 6
-            }}
-          >
-            <span style={{ color: 'var(--accent)', fontWeight: 600 }}>外观主题</span>
-            <div className="theme-segment" role="radiogroup" aria-label="界面主题">
-              {(
-                [
-                  { value: 'system', label: '跟随系统' },
-                  { value: 'dark', label: '暗色' },
-                  { value: 'light', label: '浅色' }
-                ] as Array<{ value: ThemeMode; label: string }>
-              ).map((opt) => {
-                const active = themeMode === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`theme-seg-btn${active ? ' is-active' : ''}`}
-                    onClick={() => onThemeModeChange(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {onThemeModeChange && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 6,
+                marginBottom: onDirectPromptLangChange ? 8 : 0
+              }}
+            >
+              <span style={{ color: 'var(--accent)', fontWeight: 600 }}>外观主题</span>
+              <div className="theme-segment" role="radiogroup" aria-label="界面主题">
+                {(
+                  [
+                    { value: 'system', label: '跟随系统' },
+                    { value: 'dark', label: '暗色' },
+                    { value: 'light', label: '浅色' }
+                  ] as Array<{ value: ThemeMode; label: string }>
+                ).map((opt) => {
+                  const active = themeMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`theme-seg-btn${active ? ' is-active' : ''}`}
+                      onClick={() => onThemeModeChange(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+          {onDirectPromptLangChange && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 6
+              }}
+            >
+              <span style={{ color: 'var(--accent)', fontWeight: 600 }}>直发模板语言</span>
+              <div className="theme-segment" role="radiogroup" aria-label="直发模板默认语言">
+                {(
+                  [
+                    { value: 'zh', label: '中文（默认）' },
+                    { value: 'en', label: 'EN 纯英文' }
+                  ] as Array<{ value: DirectPromptLang; label: string }>
+                ).map((opt) => {
+                  const active = directPromptLang === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`theme-seg-btn${active ? ' is-active' : ''}`}
+                      onClick={() => onDirectPromptLangChange(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

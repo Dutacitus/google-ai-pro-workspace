@@ -6,6 +6,7 @@ import {
   buildDefaultArchiveFilename,
   CreditHistoryEntry,
   CustomToolsState,
+  DirectPromptLang,
   ExtensionMessage,
   matchToolByUrl,
   mergeToolConfigs,
@@ -101,6 +102,7 @@ export default function App() {
   const [autoSubmitOnDispatch, setAutoSubmitOnDispatch] = useState(false);
   const [floatingDockEnabled, setFloatingDockEnabled] = useState(true);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+  const [directPromptLang, setDirectPromptLang] = useState<DirectPromptLang>('zh');
   const [focusSearchToken, setFocusSearchToken] = useState(0);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
@@ -363,6 +365,7 @@ export default function App() {
   const templateHook = useTemplateBriefs({
     currentProject,
     currentProjectRef: projectRef,
+    directPromptLang,
     setDraft,
     setActiveTab,
     dispatchTextTo,
@@ -428,6 +431,7 @@ export default function App() {
         'autoSubmitOnDispatch',
         'floatingDockEnabled',
         'themeMode',
+        'directPromptLang',
         'remoteRulesUrl',
         'pendingSidepanelTab'
       ],
@@ -482,6 +486,9 @@ export default function App() {
           res.themeMode === 'light'
         ) {
           setThemeMode(res.themeMode);
+        }
+        if (res.directPromptLang === 'zh' || res.directPromptLang === 'en') {
+          setDirectPromptLang(res.directPromptLang);
         }
         if (typeof res.remoteRulesUrl === 'string') setRemoteUrl(res.remoteRulesUrl);
         if (
@@ -573,6 +580,12 @@ export default function App() {
         changes.themeMode?.newValue === 'light'
       ) {
         setThemeMode(changes.themeMode.newValue);
+      }
+      if (
+        changes.directPromptLang?.newValue === 'zh' ||
+        changes.directPromptLang?.newValue === 'en'
+      ) {
+        setDirectPromptLang(changes.directPromptLang.newValue);
       }
     };
     chrome.storage.onChanged.addListener(onStorageChange);
@@ -943,6 +956,7 @@ export default function App() {
       autoSubmitOnDispatch,
       floatingDockEnabled,
       themeMode,
+      directPromptLang,
       remoteUrl
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -986,6 +1000,9 @@ export default function App() {
       }
       if (updates.themeMode) {
         setThemeMode(updates.themeMode);
+      }
+      if (updates.directPromptLang) {
+        setDirectPromptLang(updates.directPromptLang);
       }
       if (typeof updates.remoteRulesUrl === 'string') {
         setRemoteUrl(updates.remoteRulesUrl);
@@ -1210,11 +1227,16 @@ export default function App() {
             pinnedTemplateIds={templateHook.pinnedTemplateIds}
             storyboardItems={storyboardHook.storyboardItems}
             queueTargetTool={storyboardHook.queueTargetTool}
+            directPromptLang={directPromptLang}
             focusSearchToken={focusSearchToken}
             templates={templateHook.templates}
             tools={enabledTools}
             autoSubmitOnDispatch={autoSubmitOnDispatch}
             isWorking={isWorking}
+            onDirectPromptLangChange={(lang) => {
+              setDirectPromptLang(lang);
+              chrome.storage.local.set({ directPromptLang: lang });
+            }}
             onUpdateTemplateBrief={templateHook.handleUpdateTemplateBrief}
             onBriefBlur={templateHook.flushTemplateBriefNow}
             onResetBriefExtras={templateHook.handleResetBriefExtras}
@@ -1310,6 +1332,7 @@ export default function App() {
             autoSubmitOnDispatch={autoSubmitOnDispatch}
             floatingDockEnabled={floatingDockEnabled}
             themeMode={themeMode}
+            directPromptLang={directPromptLang}
             remoteUrl={remoteUrl}
             storageStatus={storageStatus}
             isWorking={isWorking}
@@ -1332,6 +1355,10 @@ export default function App() {
             onThemeModeChange={(mode) => {
               setThemeMode(mode);
               chrome.storage.local.set({ themeMode: mode });
+            }}
+            onDirectPromptLangChange={(lang) => {
+              setDirectPromptLang(lang);
+              chrome.storage.local.set({ directPromptLang: lang });
             }}
             onToggleToolVisibility={handleToggleToolVisibility}
             onMoveTool={handleMoveTool}

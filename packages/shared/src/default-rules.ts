@@ -467,18 +467,49 @@ export const LEGACY_DEFAULT_TEMPLATE_CONTENTS: Record<string, string[]> = {
   ],
   'tpl-flow-image-keyframe': [
     'Ultra-detailed cinematic keyframe still of {{主题}}, dramatic volumetric lighting, 35mm lens, crisp textures, rich color grading, balanced composition, photorealistic, 8k film still.',
-    'Ultra-detailed cinematic reference keyframe still of {{主题}}, rendered in {{风格}}, consistent facial features and wardrobe textures, clear directional key and rim lighting, balanced 35mm medium-wide framing with clean negative space for motion, rich color grading, natural film grain, 8k film still.'
+    'Ultra-detailed cinematic reference keyframe still of {{主题}}, rendered in {{风格}}, consistent facial features and wardrobe textures, clear directional key and rim lighting, balanced 35mm medium-wide framing with clean negative space for motion, rich color grading, natural film grain, 8k film still.',
+    'Ultra-detailed cinematic reference keyframe still{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, exact subject anchor: {{主体}}{{/主体}}{{#场景}}, set in {{场景}}{{/场景}}, visual aesthetic: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}, clear directional key and rim lighting, crisp skin and fabric textures, balanced composition with clean breathing room for motion, 8k film still{{#避坑}}, strictly avoid {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flow-image-character-sheet': [
+    'Clean character turnaround reference sheet{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, locked character design: {{主体}}{{/主体}}{{#场景}}, neutral softly lit backdrop echoing {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, subtle {{情绪}} expression{{/情绪}}, showing full-body front view, three-quarter view, and side profile with consistent facial proportions, hairstyle, outfit seams and tactile fabric textures, even diffused studio lighting, sharp focus{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flow-image-poster': [
+    'Striking editorial movie poster key art{{#画幅}} composed in {{画幅}}{{/画幅}} for {{主题}}{{#主体}}, spotlighting {{主体}}{{/主体}}{{#场景}}, atmospheric backdrop of {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, charged with {{情绪}}{{/情绪}}, bold dramatic key and rim lighting, strong rule-of-thirds silhouette with generous clean uncluttered negative space reserved for title typography, rich filmic color grading, strictly no embedded text, no garbled letters, no watermarks{{#避坑}}, avoid {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flow-image-product-still': [
+    'High-end commercial studio still life photograph{{#画幅}} in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, product craft details: {{主体}}{{/主体}}{{#场景}}, placed on clean minimalist pedestal within {{场景}}{{/场景}}, aesthetic finish: {{风格}}{{#情绪}}, mood: {{情绪}}{{/情绪}}, 85mm macro lens with creamy shallow depth of field, sculpted rim highlights accentuating matte, brushed metal and glass reflections, soft atmospheric light falloff, crisp surface micro-texture{{#避坑}}, strictly avoid {{避坑}}{{/避坑}}.'
   ],
   'tpl-flow-cinematic': [
     'Cinematic 4K shot of {{主题}}, smooth dolly-in camera movement, golden hour rim lighting, shallow depth of field, natural film grain, photorealistic motion.',
-    'Cinematic 4K continuous shot of {{主题}}, aesthetic style: {{风格}}, smooth stabilized dolly-in tracking camera movement, coherent directional lighting and rich rim highlights, shallow depth of field, subtle natural film grain, steady opening beat into fluid midpoint motion and clean composed ending settle.'
+    'Cinematic 4K continuous shot of {{主题}}, aesthetic style: {{风格}}, smooth stabilized dolly-in tracking camera movement, coherent directional lighting and rich rim highlights, shallow depth of field, subtle natural film grain, steady opening beat into fluid midpoint motion and clean composed ending settle.',
+    'Cinematic 4K continuous shot{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, featuring {{主体}}{{/主体}}{{#场景}}, set in {{场景}}{{/场景}}, aesthetic style: {{风格}}{{#情绪}}, expressing {{情绪}}{{/情绪}}, single coherent physical action paired with one smooth stabilized dolly-in tracking movement, consistent directional key lighting and rich rim highlights, shallow depth of field, subtle organic film grain, steady opening beat settling cleanly at the end{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   ],
   'tpl-flow-transition-clip': [
-    'Smooth 4-second cinematic transition B-roll shot inspired by {{主题}}, visual style: {{风格}}, soft out-of-focus foreground silhouette sweeping smoothly left-to-right across lens to reveal drifting atmospheric light beams and subtle texture in background, shallow depth of field, seamless motion curve, natural film look.'
+    'Smooth 4-second cinematic transition B-roll shot inspired by {{主题}}, visual style: {{风格}}, soft out-of-focus foreground silhouette sweeping smoothly left-to-right across lens to reveal drifting atmospheric light beams and subtle texture in background, shallow depth of field, seamless motion curve, natural film look.',
+    'Smooth 4-second cinematic transition B-roll shot{{#画幅}} in {{画幅}}{{/画幅}} inspired by {{主题}}{{#场景}}, within {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, carrying {{情绪}}{{/情绪}}, soft out-of-focus foreground silhouette sweeping smoothly across the lens to reveal drifting atmospheric light beams and crisp environmental texture, shallow depth of field, seamless fluid motion curve, natural film look{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
   ],
   'tpl-flowmusic-bgm': [
     'Atmospheric instrumental soundtrack for {{主题}}, warm analog synth pads, subtle acoustic piano, crisp percussion, building emotional climax, 96 BPM, studio mix.',
-    'Cohesive cinematic instrumental soundtrack for {{主题}}, matching visual mood of {{风格}}, gentle atmospheric intro pad breathing smoothly, steady warm pulse entering at 96 BPM to glue scene cuts, subtle riser swells bridging visual transitions into an emotional melodic lift, clean warm resolving outro tail ready for fade-out, studio mix.'
+    'Cohesive cinematic instrumental soundtrack for {{主题}}, matching visual mood of {{风格}}, gentle atmospheric intro pad breathing smoothly, steady warm pulse entering at 96 BPM to glue scene cuts, subtle riser swells bridging visual transitions into an emotional melodic lift, clean warm resolving outro tail ready for fade-out, studio mix.',
+    'Cohesive cinematic instrumental soundtrack tailored for {{主题}}{{#场景}} ({{场景}}){{/场景}}, matching visual mood of {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}, gentle atmospheric intro pad breathing smoothly, steady warm pulse entering at 96 BPM to glue scene transitions, subtle melodic lift and tactile percussion swells bridging visual cuts, clean warm resolving outro tail ready for smooth fade-out, studio mix{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-lofi-chill': [
+    'Warm lo-fi chillhop instrumental beat inspired by {{主题}}{{#场景}}, atmosphere of {{场景}}{{/场景}}, genre and texture: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, spotlighting {{主体}}{{/主体}}, 78 BPM swung boom-bap drum pocket with soft dusty snare and mellow bassline, lush Rhodes electric piano seventh chords, gentle analog tape saturation and subtle vinyl warmth, relaxed cohesive arrangement with a smooth clean fade-out ending, strictly instrumental studio mix{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-citypop-pop': [
+    'Polished upbeat pop and 80s City Pop groove built around {{主题}}{{#场景}} set in {{场景}}{{/场景}}, sonic style: {{风格}}{{#情绪}}, expressing {{情绪}}{{/情绪}}{{#主体}}, highlighting {{主体}}{{/主体}}, 114 BPM tight crisp drums and funky slap bassline, sparkling FM electric piano chords, bright clean rhythm guitar chops, uplifting chorus hook with lush retro synth brass accents and wide radio-ready mix ending in a crisp clean outro{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-cinematic-epic': [
+    'Dramatic cinematic orchestral soundtrack for {{主题}}{{#场景}}, evoking {{场景}}{{/场景}}, stylistic direction: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, anchored by {{主体}}{{/主体}}, 100 BPM opening with delicate felt piano and atmospheric low strings, steadily building with driving cello ostinato and thunderous taiko percussion swells into a heroic French horn and sweeping full-strings climax, expansive concert hall reverb and clean resolving outro tail ready for fade-out{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-synthwave-edm': [
+    'High-energy electronic synthwave and melodic house track for {{主题}}{{#场景}} ({{场景}}){{/场景}}, aesthetic blend: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, featuring {{主体}}{{/主体}}, 124 BPM punchy four-on-the-floor kick, crisp gated reverb snare, driving analog arpeggiated bassline, glowing sawtooth synth lead, shimmering tension riser dropping into a euphoric wide stereo climax, clean modern studio master with tight outro{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-guofeng': [
+    'Poetic modern Chinese Guofeng instrumental piece inspired by {{主题}}{{#场景}} in {{场景}}{{/场景}}, musical style: {{风格}}{{#情绪}}, conveying {{情绪}}{{/情绪}}{{#主体}}, led by {{主体}}{{/主体}}, 86 BPM expressive pentatonic guzheng plucked arpeggios and airy bamboo dizi flute melody layered over warm subtle string pads and soft wooden frame drum pulse, spacious misty reverb and graceful breathing pauses ending on a serene natural decay{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
+  ],
+  'tpl-flowmusic-acoustic-indie': [
+    'Warm organic acoustic indie folk soundtrack tailored for {{主题}}{{#场景}} ({{场景}}){{/场景}}, acoustic aesthetic: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, centered on {{主体}}{{/主体}}, 94 BPM bright fingerpicked steel-string acoustic guitar, gentle brushed snare, soft shaker and mellow upright bass groove, intimate close-mic natural wood resonance, uplifting melodic progression closing with a clean warm chord fade-out{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   ],
   'tpl-aistudio-voiceover': [
     '请围绕主题「{{主题}}」撰写一段适合 25–35 秒短视频的中文口播旁白稿。要求：\n1. 口语自然有感染力，每句独立成行，每行不超过 18 个汉字，不要加编号或旁白提示词。\n2. 方便直接粘贴进 AI Studio Speech Generation 生成配音，同时可直接作为字幕逐行烧录进成片。',
@@ -812,17 +843,19 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
       '请直接输出最终英文段落，不要附加中文解释、引号、标题或标签前缀。'
   },
 
-  // 1c. Flow 单镜直发（flow，2 套，纯地道英文输出）
+  // 1c. Flow 单镜直发（flow，2 套，默认纯中文直发，支持一键切英文）
   {
     id: 'tpl-flow-cinematic',
     name: 'Flow 电影级一镜到底运镜',
     mediaType: 'video',
     category: 'flow',
-    outputLang: 'en',
-    description: '单动作 + 单稳健推进跟拍模板，自动注入画幅/主体/场景/避坑条件块，纯英文直发 Flow。',
-    tags: ['一镜到底', '稳健运镜', '纯英直发'],
+    outputLang: 'zh',
+    description: '单动作 + 单稳健推进跟拍模板，默认纯中文直发 Flow，可在上方一键切换纯英文版。',
+    tags: ['一镜到底', '稳健运镜', '中英双语'],
     targetToolId: 'flow',
     content:
+      '电影级 4K 一镜到底画面{{#画幅}}（采用{{画幅}}）{{/画幅}}，表现「{{主题}}」{{#主体}}，聚焦核心主体：{{主体}}{{/主体}}{{#场景}}，置身{{场景}}{{/场景}}，视觉风格：{{风格}}{{#情绪}}，情绪氛围：{{情绪}}{{/情绪}}。全片保持单一连贯的实体动作与平稳推进跟拍运镜，明确一致的主光源与轮廓光层次、浅景深焦段质感与自然胶片颗粒，起幅稳妥、结尾自然留白干净定格{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Cinematic 4K continuous shot{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, featuring {{主体}}{{/主体}}{{#场景}}, set in {{场景}}{{/场景}}, aesthetic style: {{风格}}{{#情绪}}, expressing {{情绪}}{{/情绪}}, single coherent physical action paired with one smooth stabilized dolly-in tracking movement, consistent directional key lighting and rich rim highlights, shallow depth of field, subtle organic film grain, steady opening beat settling cleanly at the end{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -830,11 +863,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow 遮挡 / 光影转场空镜',
     mediaType: 'video',
     category: 'flow',
-    outputLang: 'en',
-    description: '专为剪辑过渡准备的 4 秒前景掠过 / 光影流转空镜素材，纯英文直发 Flow。',
-    tags: ['转场空镜', '前景掠过', '纯英直发'],
+    outputLang: 'zh',
+    description: '专为剪辑过渡准备的 4 秒前景掠过 / 光影流转空镜素材，默认中文直发 Flow。',
+    tags: ['转场空镜', '前景掠过', '中英双语'],
     targetToolId: 'flow',
     content:
+      '4 秒丝滑电影感转场过渡空镜{{#画幅}}（采用{{画幅}}）{{/画幅}}，围绕「{{主题}}」延伸过渡画面{{#场景}}，背景环境为{{场景}}{{/场景}}，视觉风格：{{风格}}{{#情绪}}，情绪基调：{{情绪}}{{/情绪}}。利用虚化前景剪影顺滑掠过镜头，引出流转的光影光束与清晰环境材质细节，浅景深自然胶片质感，运动轨迹平滑流畅、结尾保持画面干净稳定{{#避坑}}，避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Smooth 4-second cinematic transition B-roll shot{{#画幅}} in {{画幅}}{{/画幅}} inspired by {{主题}}{{#场景}}, within {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, carrying {{情绪}}{{/情绪}}, soft out-of-focus foreground silhouette sweeping smoothly across the lens to reveal drifting atmospheric light beams and crisp environmental texture, shallow depth of field, seamless fluid motion curve, natural film look{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
   },
 
@@ -991,17 +1026,19 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
       '严格格式要求：每条必须自包含流派、BPM、核心乐器编制、段落演变、混音质感与干净尾音；不要写任何中文说明、标题、分类标签或 Markdown 加粗，直接按 1. 2. 3. 输出 3 段纯英文 Flow Music 提示词，方便我一键拆分进队列逐条发送。'
   },
 
-  // 2b. Flow Music 风格直发模板（music-direct，7 套，纯英文渲染直发 Flow Music）
+  // 2b. Flow Music 风格直发模板（music-direct，7 套，默认纯中文渲染直发，可一键切换英文版）
   {
     id: 'tpl-flowmusic-bgm',
     name: 'Flow Music 分段情绪配乐（贴合转场节奏）',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
-    description: '纯英文动态配乐提示词，按主题与情绪自动匹配律动和呼吸感，支持淡出收尾直发 Flow Music。',
-    tags: ['氛围粘合', '转场鼓点', '纯英直发Music'],
+    outputLang: 'zh',
+    description: '动态配乐提示词，按主题与情绪自动匹配律动和呼吸感，默认中文直发 Flow Music（可一键切英文）。',
+    tags: ['氛围粘合', '转场鼓点', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '电影感纯器乐动态配乐，围绕「{{主题}}」{{#场景}}（场景：{{场景}}）{{/场景}}定制。音乐风格：{{风格}}{{#情绪}}，传递{{情绪}}氛围{{/情绪}}。柔和大气音垫前奏营造自然呼吸感，约 96 BPM 稳健暖色脉动进入并粘合镜头转场，中段叠加旋律爬升与细腻打击乐推起段落张力，专业录音室混音质感、纯器乐无人声、以温暖干净的尾奏自然淡出收尾{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Cohesive cinematic instrumental soundtrack tailored for {{主题}}{{#场景}} ({{场景}}){{/场景}}, matching visual mood of {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}, gentle atmospheric intro pad breathing smoothly, steady warm pulse entering at 96 BPM to glue scene transitions, subtle melodic lift and tactile percussion swells bridging visual cuts, clean warm resolving outro tail ready for smooth fade-out, studio mix{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1009,11 +1046,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music Lo-Fi / Chillhop 学习助眠节拍',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '78 BPM 慵懒摇摆鼓点 + Rhodes 电钢爵士和弦 + 黑胶暖噪，适合学习、Vlog 与深夜陪伴。',
-    tags: ['Lo-Fi', 'Chillhop', '纯英直发Music'],
+    tags: ['Lo-Fi', 'Chillhop', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '温暖慵懒的 Lo-Fi / Chillhop 纯器乐节拍，灵感来自「{{主题}}」{{#场景}}，描绘{{场景}}的静谧氛围{{/场景}}。曲风质感：{{风格}}{{#情绪}}，情绪氛围：{{情绪}}{{/情绪}}{{#主体}}，突出{{主体}}{{/主体}}。78 BPM 轻柔摇摆鼓点配合松弛低音线条与 Rhodes 电钢爵士七和弦前奏，搭配柔和模拟磁带饱和与细腻黑胶暖噪质感，段落层次清澈稳定、纯器乐无人声、尾奏自然干净淡出收尾{{#避坑}}，避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Warm lo-fi chillhop instrumental beat inspired by {{主题}}{{#场景}}, atmosphere of {{场景}}{{/场景}}, genre and texture: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, spotlighting {{主体}}{{/主体}}, 78 BPM swung boom-bap drum pocket with soft dusty snare and mellow bassline, lush Rhodes electric piano seventh chords, gentle analog tape saturation and subtle vinyl warmth, relaxed cohesive arrangement with a smooth clean fade-out ending, strictly instrumental studio mix{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1021,11 +1060,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music 城市流行 City Pop / 轻快流行',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '114 BPM 放克贝斯律动 + 复古闪亮 FM 电钢与合成器铜管，适合都市街拍与时尚片。',
-    tags: ['CityPop', '流行律动', '纯英直发Music'],
+    tags: ['CityPop', '流行律动', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '精致明快的城市流行 City Pop 律动配乐，围绕「{{主题}}」创作{{#场景}}，呈现{{场景}}景象{{/场景}}。声音风格：{{风格}}{{#情绪}}，传递{{情绪}}情绪{{/情绪}}{{#主体}}，主奏突出{{主体}}{{/主体}}。114 BPM 紧实清脆鼓点与律动放克贝斯打底，闪亮 FM 电钢和弦与干净节奏吉他切音推进前奏至高光副歌段落，点缀复古合成器铜管音色，开阔通透的专业混音质感、纯器乐无人声、尾奏利落干净收束{{#避坑}}，避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Polished upbeat pop and 80s City Pop groove built around {{主题}}{{#场景}} set in {{场景}}{{/场景}}, sonic style: {{风格}}{{#情绪}}, expressing {{情绪}}{{/情绪}}{{#主体}}, highlighting {{主体}}{{/主体}}, 114 BPM tight crisp drums and funky slap bassline, sparkling FM electric piano chords, bright clean rhythm guitar chops, uplifting chorus hook with lush retro synth brass accents and wide radio-ready mix ending in a crisp clean outro{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1033,11 +1074,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music 史诗电影交响 / 预告片高燃',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '静谧钢琴前奏 → 大提琴固定音型蓄力 → 铜管太鼓高潮 → 宽广音乐厅余韵收尾。',
-    tags: ['史诗配乐', '预告片', '纯英直发Music'],
+    tags: ['史诗配乐', '预告片', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '极具张力的史诗电影交响配乐，为「{{主题}}」打造{{#场景}}，呼应{{场景}}宏大场面{{/场景}}。编曲方向：{{风格}}{{#情绪}}，渲染{{情绪}}张力{{/情绪}}{{#主体}}，核心音色围绕{{主体}}{{/主体}}。100 BPM 由细腻毡锤钢琴与低沉弦乐前奏铺底起势，随大提琴固定音型与厚重太鼓滚奏逐层蓄力，冲入圆号与全景弦乐高燃段落，宽广音乐厅自然混响质感、纯器乐无人声、落回干净稳定的余韵尾奏收束{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Dramatic cinematic orchestral soundtrack for {{主题}}{{#场景}}, evoking {{场景}}{{/场景}}, stylistic direction: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, anchored by {{主体}}{{/主体}}, 100 BPM opening with delicate felt piano and atmospheric low strings, steadily building with driving cello ostinato and thunderous taiko percussion swells into a heroic French horn and sweeping full-strings climax, expansive concert hall reverb and clean resolving outro tail ready for fade-out{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1045,11 +1088,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music 赛博 Synthwave / 电子舞曲',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '124 BPM 模拟合成器琶音 + 门限军鼓 + 蓄力 Drop 高潮，适合科技产品与赛博夜色大片。',
-    tags: ['Synthwave', 'EDM高能', '纯英直发Music'],
+    tags: ['Synthwave', 'EDM高能', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '高能赛博 Synthwave 与旋律电子纯器乐配乐，为「{{主题}}」定制{{#场景}}（场景：{{场景}}）{{/场景}}。曲风融合：{{风格}}{{#情绪}}，表现{{情绪}}张力{{/情绪}}{{#主体}}，主音色突出{{主体}}{{/主体}}。124 BPM 扎实四四拍底鼓与门限混响军鼓驱动，模拟合成器琶音贝斯推进前奏至高能副歌爆发段落，晶莹锯齿波主音旋律搭配宽广立体声细节，现代清澈混音质感、纯器乐无人声、尾奏干净利落收束{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'High-energy electronic synthwave and melodic house track for {{主题}}{{#场景}} ({{场景}}){{/场景}}, aesthetic blend: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, featuring {{主体}}{{/主体}}, 124 BPM punchy four-on-the-floor kick, crisp gated reverb snare, driving analog arpeggiated bassline, glowing sawtooth synth lead, shimmering tension riser dropping into a euphoric wide stereo climax, clean modern studio master with tight outro{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1057,11 +1102,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music 东方国风 / 水墨器乐意境',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '86 BPM 五声音阶古筝拨弦 + 空灵竹笛旋律 + 山岚弦乐铺底，适合国风、茶道与文旅。',
-    tags: ['国风器乐', '古筝竹笛', '纯英直发Music'],
+    tags: ['国风器乐', '古筝竹笛', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '诗意东方现代国风纯器乐作品，灵感源于「{{主题}}」{{#场景}}，描绘{{场景}}画卷{{/场景}}。曲风意境：{{风格}}{{#情绪}}，传达{{情绪}}氛围{{/情绪}}{{#主体}}，主奏采用{{主体}}{{/主体}}。86 BPM 五声音阶古筝清透拨弦与空灵竹笛主旋律交织，搭配温润含蓄的弦乐铺底与轻柔手鼓前奏及段落点缀，疏朗空灵的山岚混响质感，纯器乐无人声、尾奏自然呼吸留白收尾{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Poetic modern Chinese Guofeng instrumental piece inspired by {{主题}}{{#场景}} in {{场景}}{{/场景}}, musical style: {{风格}}{{#情绪}}, conveying {{情绪}}{{/情绪}}{{#主体}}, led by {{主体}}{{/主体}}, 86 BPM expressive pentatonic guzheng plucked arpeggios and airy bamboo dizi flute melody layered over warm subtle string pads and soft wooden frame drum pulse, spacious misty reverb and graceful breathing pauses ending on a serene natural decay{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1069,11 +1116,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow Music 原声木吉他 / 治愈民谣 Vlog',
     mediaType: 'music',
     category: 'music-direct',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '94 BPM 清澈指弹木吉他 + 轻刷爵士小鼓 + 原声贝斯，温暖贴耳适合日常纪实与美食片。',
-    tags: ['原声民谣', '木吉他', '纯英直发Music'],
+    tags: ['原声民谣', '木吉他', '中英双语'],
     targetToolId: 'flowmusic',
     content:
+      '温暖自然的原声木吉他民谣配乐，为「{{主题}}」定制{{#场景}}（场景：{{场景}}）{{/场景}}。声音质感：{{风格}}{{#情绪}}，传达{{情绪}}氛围{{/情绪}}{{#主体}}，聚焦{{主体}}{{/主体}}。94 BPM 清澈钢弦指弹木吉他旋律与轻刷爵士小鼓节奏推进前奏与主副歌段落，贴耳原声贝斯与自然木质共鸣音色细节，温暖干净的录音室混音、纯器乐无人声、尾奏以柔和和弦自然淡出收尾{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Warm organic acoustic indie folk soundtrack tailored for {{主题}}{{#场景}} ({{场景}}){{/场景}}, acoustic aesthetic: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}{{#主体}}, centered on {{主体}}{{/主体}}, 94 BPM bright fingerpicked steel-string acoustic guitar, gentle brushed snare, soft shaker and mellow upright bass groove, intimate close-mic natural wood resonance, uplifting melodic progression closing with a clean warm chord fade-out{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
 
@@ -1103,11 +1152,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow 关键帧定妆图（统一角色与场景锚点）',
     mediaType: 'image',
     category: 'image',
-    outputLang: 'en',
-    description: '中文预设词会自动译成纯正英文后直发 Flow，先出定妆关键帧图再接续帧生视频。',
-    tags: ['关键帧', '定妆锚点', '纯英直发'],
+    outputLang: 'zh',
+    description: '先出定妆关键帧图再接续帧生视频；默认纯中文直发 Flow，可在上方一键切换英文版。',
+    tags: ['关键帧', '定妆锚点', '中英双语'],
     targetToolId: 'flow',
     content:
+      '电影级高精度定妆关键帧静帧{{#画幅}}（采用{{画幅}}构图）{{/画幅}}，表现「{{主题}}」{{#主体}}，严格锁定主体特征：{{主体}}{{/主体}}{{#场景}}，位于{{场景}}{{/场景}}。视觉风格：{{风格}}{{#情绪}}，呈现{{情绪}}氛围{{/情绪}}。采用明确的主光源方向与轮廓光高光层次，细腻呈现皮肤肌理与织物金属材质质感，景别均衡并预留充足运动呼吸留白，电影级 8K 实拍质感、无文字水印与变形伪影{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Ultra-detailed cinematic reference keyframe still{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, exact subject anchor: {{主体}}{{/主体}}{{#场景}}, set in {{场景}}{{/场景}}, visual aesthetic: {{风格}}{{#情绪}}, {{情绪}}{{/情绪}}, clear directional key and rim lighting, crisp skin and fabric textures, balanced composition with clean breathing room for motion, 8k film still{{#避坑}}, strictly avoid {{避坑}}{{/避坑}}.'
   },
   {
@@ -1115,11 +1166,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow 角色三视图 / 人物一致性定妆卡',
     mediaType: 'image',
     category: 'image',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '生成正面/四分之三/侧面角色造型设定参考图，方便后续视频全流程锁死人物外貌。',
-    tags: ['角色三视图', '人物设定', '一致性参考'],
+    tags: ['角色三视图', '人物设定', '中英双语'],
     targetToolId: 'flow',
     content:
+      '干净清晰的角色造型三视图定妆设定图{{#画幅}}（采用{{画幅}}构图）{{/画幅}}，主体为「{{主题}}」{{#主体}}，精确锁定人物设定：{{主体}}{{/主体}}{{#场景}}，柔和中性背景呼应{{场景}}{{/场景}}。视觉画风：{{风格}}{{#情绪}}，展现克制的{{情绪}}神态与姿态{{/情绪}}。同屏完整呈现全身正面、四分之三侧面与正侧面三个视角，五官比例、发型、服装接缝与面料肌理高度一致，柔和均匀棚拍光影、焦点清晰锐利、画面干净无文字水印{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Clean character turnaround reference sheet{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, locked character design: {{主体}}{{/主体}}{{#场景}}, neutral softly lit backdrop echoing {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, subtle {{情绪}} expression{{/情绪}}, showing full-body front view, three-quarter view, and side profile with consistent facial proportions, hairstyle, outfit seams and tactile fabric textures, even diffused studio lighting, sharp focus{{#避坑}}, strictly avoiding {{避坑}}{{/避坑}}.'
   },
   {
@@ -1127,11 +1180,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow 电影海报 / 视频封面视觉图（留白排版）',
     mediaType: 'image',
     category: 'image',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '强戏剧视觉冲击 + 刻意预留顶部/侧边干净负空间方便后期加中文大字，严禁 AI 乱码字。',
-    tags: ['封面海报', '标题留白', '强视觉焦点'],
+    tags: ['封面海报', '标题留白', '中英双语'],
     targetToolId: 'flow',
     content:
+      '高戏剧张力的电影海报视觉主图{{#画幅}}（采用{{画幅}}构图）{{/画幅}}，表现「{{主题}}」{{#主体}}，视觉焦点突出{{主体}}{{/主体}}{{#场景}}，氛围背景为{{场景}}{{/场景}}。视觉风格：{{风格}}{{#情绪}}，渲染强烈{{情绪}}氛围{{/情绪}}。富有层次的主光与边缘轮廓光勾勒人物或主体剪影，采用三分法黄金构图并在顶部/侧边刻意保留大片干净负空间留白，电影级色彩分级与细节质感，严禁出现任何内置文字、乱码字符或水印{{#避坑}}，避免{{避坑}}{{/避坑}}。',
+    enContent:
       'Striking editorial movie poster key art{{#画幅}} composed in {{画幅}}{{/画幅}} for {{主题}}{{#主体}}, spotlighting {{主体}}{{/主体}}{{#场景}}, atmospheric backdrop of {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, charged with {{情绪}}{{/情绪}}, bold dramatic key and rim lighting, strong rule-of-thirds silhouette with generous clean uncluttered negative space reserved for title typography, rich filmic color grading, strictly no embedded text, no garbled letters, no watermarks{{#避坑}}, avoid {{避坑}}{{/避坑}}.'
   },
   {
@@ -1139,11 +1194,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
     name: 'Flow 商业产品静物棚拍图（高级材质布光）',
     mediaType: 'image',
     category: 'image',
-    outputLang: 'en',
+    outputLang: 'zh',
     description: '商业广告级静物特写摄影：雕刻感轮廓高光、通透玻璃/拉丝金属肌理与极简展台纵深。',
-    tags: ['产品静物', '商业棚拍', '材质光影'],
+    tags: ['产品静物', '商业棚拍', '中英双语'],
     targetToolId: 'flow',
     content:
+      '高端商业广告产品静物棚拍图{{#画幅}}（采用{{画幅}}构图）{{/画幅}}，聚焦「{{主题}}」{{#主体}}，展示产品材质与工艺细节：{{主体}}{{/主体}}{{#场景}}，置于{{场景}}极简展台之上{{/场景}}。美学质感：{{风格}}{{#情绪}}，传递{{情绪}}调性{{/情绪}}。采用 85mm 微距镜头与柔和浅景深，雕刻感边缘轮廓光清晰勾勒哑光表面、拉丝金属与通透玻璃材质反光细节，光线过渡柔和自然，画面高级干净无文字水印{{#避坑}}，严格避免{{避坑}}{{/避坑}}。',
+    enContent:
       'High-end commercial studio still life photograph{{#画幅}} in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, product craft details: {{主体}}{{/主体}}{{#场景}}, placed on clean minimalist pedestal within {{场景}}{{/场景}}, aesthetic finish: {{风格}}{{#情绪}}, mood: {{情绪}}{{/情绪}}, 85mm macro lens with creamy shallow depth of field, sculpted rim highlights accentuating matte, brushed metal and glass reflections, soft atmospheric light falloff, crisp surface micro-texture{{#避坑}}, strictly avoid {{避坑}}{{/避坑}}.'
   },
 

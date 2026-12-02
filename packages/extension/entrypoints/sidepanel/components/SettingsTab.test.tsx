@@ -21,6 +21,7 @@ function createDefaultProps(
     autoSubmitOnDispatch: false,
     floatingDockEnabled: true,
     themeMode: 'system',
+    directPromptLang: 'zh',
     remoteUrl: '',
     storageStatus: null,
     isWorking: false,
@@ -29,6 +30,7 @@ function createDefaultProps(
     onAutoSubmitChange: vi.fn(),
     onFloatingDockChange: vi.fn(),
     onThemeModeChange: vi.fn(),
+    onDirectPromptLangChange: vi.fn(),
     onToggleToolVisibility: vi.fn(),
     onMoveTool: vi.fn(),
     onAddCustomTool: vi.fn(),
@@ -48,14 +50,23 @@ function createDefaultProps(
 }
 
 describe('SettingsTab UI flows', () => {
-  it('switches theme mode and exports backup', () => {
+  it('switches theme mode, direct prompt language, and exports backup', () => {
     const onThemeModeChange = vi.fn();
+    const onDirectPromptLangChange = vi.fn();
     const onExportBackup = vi.fn();
-    render(<SettingsTab {...createDefaultProps({ onThemeModeChange, onExportBackup })} />);
+    render(
+      <SettingsTab
+        {...createDefaultProps({ onThemeModeChange, onDirectPromptLangChange, onExportBackup })}
+      />
+    );
 
     const lightRadio = screen.getByRole('radio', { name: '浅色' });
     fireEvent.click(lightRadio);
     expect(onThemeModeChange).toHaveBeenCalledWith('light');
+
+    const enLangRadio = screen.getByRole('radio', { name: 'EN 纯英文' });
+    fireEvent.click(enLangRadio);
+    expect(onDirectPromptLangChange).toHaveBeenCalledWith('en');
 
     fireEvent.click(screen.getByRole('button', { name: '导出配置 JSON' }));
     expect(onExportBackup).toHaveBeenCalledTimes(1);

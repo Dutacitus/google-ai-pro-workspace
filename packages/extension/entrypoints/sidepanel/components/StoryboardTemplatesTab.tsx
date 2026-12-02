@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BriefPreset,
+  DirectPromptLang,
   evaluatePromptQuality,
   inferTemplateMediaType,
-  inferTemplateOutputLang,
   PromptQualityReport,
   PromptTemplate,
   QueueTargetTool,
   renderTemplate,
+  resolveTemplateVariant,
   StoryboardItem,
   TemplateBrief,
   TemplateCategory,
@@ -38,11 +39,13 @@ interface StoryboardTemplatesTabProps {
   pinnedTemplateIds: string[];
   storyboardItems: StoryboardItem[];
   queueTargetTool?: QueueTargetTool;
+  directPromptLang?: DirectPromptLang;
   focusSearchToken?: number;
   templates: PromptTemplate[];
   tools: ToolConfig[];
   autoSubmitOnDispatch: boolean;
   isWorking: boolean;
+  onDirectPromptLangChange?: (lang: DirectPromptLang) => void;
   onUpdateTemplateBrief: (patch: Partial<TemplateBrief>) => void;
   onBriefBlur?: () => void;
   onResetBriefExtras: () => void;
@@ -93,7 +96,8 @@ interface StoryboardTemplatesTabProps {
     category?: TemplateCategory,
     description?: string,
     outputLang?: 'zh' | 'en',
-    mediaType?: TemplateMediaType
+    mediaType?: TemplateMediaType,
+    enContent?: string
   ) => void;
   onDeleteTemplate: (id: string) => void;
   onResetDefaultTemplates: () => void;
@@ -106,11 +110,13 @@ export function StoryboardTemplatesTab({
   pinnedTemplateIds,
   storyboardItems,
   queueTargetTool = 'flow',
+  directPromptLang = 'zh',
   focusSearchToken = 0,
   templates,
   tools,
   autoSubmitOnDispatch,
   isWorking,
+  onDirectPromptLangChange,
   onUpdateTemplateBrief,
   onBriefBlur,
   onResetBriefExtras,
@@ -280,18 +286,22 @@ export function StoryboardTemplatesTab({
   const renderedTemplates = useMemo<RenderedTemplateItem[]>(() => {
     return filteredTemplates.map((tpl) => {
       const resolvedMediaType = inferTemplateMediaType(tpl);
-      const resolvedLang: 'zh' | 'en' = tpl.outputLang ?? inferTemplateOutputLang(tpl.targetToolId);
-      const rendered = renderTemplate(tpl.content, templateBrief, undefined, {
+      const variant = resolveTemplateVariant(tpl, directPromptLang);
+      const activeContent = variant.content;
+      const resolvedLang = variant.lang;
+      const rendered = renderTemplate(activeContent, templateBrief, undefined, {
         locale: resolvedLang,
         mediaType: resolvedMediaType
       });
-      const previewContent = hasBriefInput ? rendered : tpl.content;
-      const needsTopicGuard = templateNeedsTopic(tpl.content) && !templateBrief.topic.trim();
+      const previewContent = hasBriefInput ? rendered : activeContent;
+      const needsTopicGuard = templateNeedsTopic(activeContent) && !templateBrief.topic.trim();
       const hasChineseOnEn =
         resolvedLang === 'en' && hasBriefInput && /[\u4e00-\u9fff]/.test(rendered);
       const quality: PromptQualityReport = evaluatePromptQuality(rendered, resolvedLang);
       return {
         tpl,
+        activeContent,
+        isBilingual: variant.isBilingual,
         resolvedMediaType,
         resolvedLang,
         rendered,
@@ -301,7 +311,7 @@ export function StoryboardTemplatesTab({
         quality
       };
     });
-  }, [filteredTemplates, templateBrief, hasBriefInput]);
+  }, [filteredTemplates, templateBrief, hasBriefInput, directPromptLang]);
 
   const handleAddMediaTypeChange = (nextMediaType: TemplateMediaType) => {
     setTplMediaType(nextMediaType);
@@ -395,9 +405,41 @@ export function StoryboardTemplatesTab({
             marginBottom: 7
           }}
         >
-          <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
-            Prompt 快捷模板
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
+              Prompt 快捷模板
+            </span>
+            {onDirectPromptLangChange && (
+              <div
+                className="theme-segment"
+                role="radiogroup"
+                aria-label="直发模板默认语言"
+                title="切换 Flow / Flow Music 直发模板语言（默认纯中文，需要纯英文精度可一键切 EN）"
+              >
+                {(
+                  [
+                    { value: 'zh', label: '中文' },
+                    { value: 'en', label: 'EN' }
+                  ] as Array<{ value: DirectPromptLang; label: string }>
+                ).map((opt) => {
+                  const active = directPromptLang === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`theme-seg-btn${active ? ' is-active' : ''}`}
+                      style={{ padding: '2px 6px' }}
+                      onClick={() => onDirectPromptLangChange(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {onExportTemplates && (
               <button
