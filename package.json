@@ -1,0 +1,33 @@
+{
+  "name": "google-ai-workspace",
+  "version": "3.0.0",
+  "private": true,
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "dev:ext": "pnpm --filter @workspace/extension dev",
+    "build:ext": "pnpm --filter @workspace/extension build",
+    "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
+    "prepare:sidecar:release": "node scripts/prepare-sidecar.mjs --release",
+    "dev:desktop": "pnpm build:ext && pnpm prepare:sidecar && pnpm --filter @workspace/desktop-launcher tauri dev",
+    "build:desktop": "pnpm build:ext && pnpm prepare:sidecar:release && pnpm --filter @workspace/desktop-launcher tauri build",
+    "install:macos": "pnpm build:desktop && node scripts/install-local-app.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "pnpm --filter @workspace/desktop-launcher exec tsc -p ../shared/tsconfig.json --noEmit && pnpm --filter @workspace/extension exec tsc --noEmit && pnpm --filter @workspace/desktop-launcher exec tsc --noEmit",
+    "test:ts": "vitest run",
+    "test:rust": "(cd packages/desktop-launcher/native-host && cargo test) && (cd packages/desktop-launcher/src-tauri && cargo test)",
+    "test": "pnpm test:ts && pnpm test:rust"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/react": "^16.3.3",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "happy-dom": "^21.0.4",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

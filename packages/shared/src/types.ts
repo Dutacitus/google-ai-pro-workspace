@@ -1,0 +1,333 @@
+export type BuiltinToolId =
+  | 'gemini'
+  | 'notebooklm'
+  | 'flow'
+  | 'flowmusic'
+  | 'aistudio'
+  | 'whisk'
+  | 'colab';
+
+export type ToolId = BuiltinToolId | `custom-${string}` | 'fallback';
+
+export interface QuotaRule {
+  /** 优先尝试的 CSS 选择器列表（按顺序降级，避免全文扫描） */
+  selectors?: string[];
+  /** 兜底扫描时允许的容器选择器（避免扫描正文和脚本标签） */
+  fallbackContainerSelectors?: string[];
+  /** 从匹配文本中提取额度的正则表达式 */
+  regex?: string;
+  /** 展示模板，如 "剩余: $1 积分" */
+  format?: string;
+  /** 未命中时的默认文案 */
+  fallbackText: string;
+}
+
+export interface ToolConfig {
+  id: ToolId;
+  name: string;
+  /** 支持多域名/重定向兼容匹配 */
+  urlPrefixes: string[];
+  defaultUrl: string;
+  /** 跨工具 Prompt 自动填充时的输入框选择器 */
+  promptInputSelector?: string;
+  /** 提取最新 AI 回复的 CSS 选择器列表 */
+  responseSelectors?: string[];
+  /** 是否支持跨工具 Prompt 自动填充（默认 true，无输入框工具如 Colab 设为 false） */
+  supportsPromptDispatch?: boolean;
+  /** 是否在工作台显示（默认 true） */
+  enabled?: boolean;
+  /** 是否为用户自定义添加的工具 */
+  isCustom?: boolean;
+  quotaRule: QuotaRule;
+}
+
+export interface RemoteRulesConfig {
+  version: string;
+  tools: Partial<Record<ToolId, Partial<ToolConfig>>>;
+}
+
+export interface QuotaState {
+  text: string;
+  updatedAt: number;
+  status: 'ok' | 'unknown' | 'error';
+  numericValue?: number;
+}
+
+export type QuotaSyncState = 'synced' | 'unbound' | 'unidentified' | 'failed';
+
+export interface QuotaSyncStatus {
+  state: QuotaSyncState;
+  lastAttemptAt: number;
+  lastSuccessAt?: number;
+  profileId?: string;
+  message?: string;
+}
+
+export interface UsageStats {
+  todayDate: string;
+  todayCount: number;
+  weekCount: number;
+  dailyCounts: Record<string, number>;
+}
+
+export interface CreditHistoryEntry {
+  timestamp: number;
+  toolId: ToolId;
+  before: number;
+  after: number;
+  delta: number;
+}
+
+export type TemplateMediaType = 'video' | 'music' | 'image' | 'text';
+
+export type TemplateCategory =
+  | 'storyboard'
+  | 'continuity'
+  | 'flow'
+  | 'image-prompt'
+  | 'image'
+  | 'music-prompt'
+  | 'music-direct'
+  | 'audio'
+  | 'research';
+
+export type TemplateAspectRatio = '16:9' | '9:16' | '1:1' | '2.39:1';
+
+export interface TemplateBrief {
+  topic: string;
+  style?: string;
+  subject?: string;
+  scene?: string;
+  mood?: string;
+  aspectRatio?: TemplateAspectRatio;
+  shotCount?: number;
+  avoid?: string;
+}
+
+export type TemplateBriefExtras = Omit<TemplateBrief, 'topic' | 'style'>;
+
+export interface BriefPreset {
+  id: string;
+  name: string;
+  brief: TemplateBrief;
+  updatedAt: number;
+}
+
+export interface PromptQualityDimensions {
+  length: boolean;
+  cameraOrStructure: boolean;
+  lightingOrStyle: boolean;
+  subjectOrDetail: boolean;
+  negativeOrConstraint: boolean;
+}
+
+export interface PromptQualityReport {
+  score: number;
+  level: 'high' | 'medium' | 'low';
+  label: string;
+  dimensions: PromptQualityDimensions;
+  missingHints: string[];
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  content: string;
+  targetToolId?: ToolId;
+  mediaType?: TemplateMediaType;
+  category?: TemplateCategory;
+  description?: string;
+  tags?: string[];
+  outputLang?: 'zh' | 'en';
+}
+
+export interface StoryboardItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface ArchiveFileEntry {
+  project: string;
+  filename: string;
+  path: string;
+  updatedAt: number;
+  sizeBytes: number;
+}
+
+export interface ProjectMediaEntry {
+  filename: string;
+  kind: 'video' | 'audio' | 'image';
+  path: string;
+  sizeBytes: number;
+  updatedAt: number;
+  source: 'workspace' | 'downloads';
+  isOutput?: boolean;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface StorageStatus {
+  detectedMount: string | null;
+  driveRunning: boolean;
+  syncEnabled: boolean;
+  moveDownloads: boolean;
+  activeDir: string;
+  ffmpegAvailable: boolean;
+}
+
+export type ComposeTransition =
+  | 'fade'
+  | 'fadeblack'
+  | 'dissolve'
+  | 'smoothleft'
+  | 'zoomin'
+  | 'slideleft'
+  | 'wipeleft'
+  | 'none';
+
+export interface ComposeVideoPayload {
+  project: string;
+  videoFilenames: string[];
+  voiceoverFilename?: string;
+  audioFilename?: string;
+  crossfadeSec?: number;
+  bgmVolume?: number;
+  transition?: ComposeTransition;
+  aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
+  subtitleText?: string;
+}
+
+export interface ComposeImageVideoPayload {
+  project: string;
+  imageFilenames: string[];
+  voiceoverFilename?: string;
+  audioFilename?: string;
+  secondsPerImage?: number;
+  crossfadeSec?: number;
+  bgmVolume?: number;
+  transition?: ComposeTransition;
+  aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
+  subtitleText?: string;
+}
+
+export interface MediaSyncEvent {
+  ok: boolean;
+  project: string;
+  filename: string;
+  message: string;
+  at: number;
+}
+
+export interface RecentDownloadCandidate {
+  filename: string;
+  kind: 'video' | 'audio' | 'image';
+  path: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+export interface RecentPromptEntry {
+  id: string;
+  text: string;
+  targetToolId: ToolId;
+  sentAt: number;
+}
+
+export interface ProfileQuotaSnapshot {
+  profileId: string;
+  updatedAt: number;
+  quotas: Record<string, QuotaState>;
+  usage?: Record<string, UsageStats>;
+}
+
+export interface CustomToolsState {
+  hiddenIds?: ToolId[];
+  order?: ToolId[];
+  customTools?: ToolConfig[];
+}
+
+export type DispatchFailureCode = 'LOGIN_REQUIRED' | 'NO_INPUT_ON_PAGE' | 'TAB_NOT_READY';
+
+export interface ActionResult {
+  ok: boolean;
+  message: string;
+  code?: DispatchFailureCode;
+}
+
+export interface NativeActionResult<T = unknown> extends ActionResult {
+  data?: T;
+}
+
+export interface PageInputCandidateInfo {
+  tag: string;
+  role?: string;
+  contentEditable?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+  visible: boolean;
+  editable: boolean;
+  score: number;
+  inShadowDom?: boolean;
+  inIframe?: boolean;
+  reason?: string;
+}
+
+export interface PageCompatibilityReport {
+  url: string;
+  title: string;
+  extensionVersion: string;
+  matchedToolId: ToolId | null;
+  matchedToolName: string | null;
+  contentScriptAlive: boolean;
+  promptInputSelector: string;
+  bestInputSummary: string | null;
+  submitButtonSummary: string | null;
+  quotaSummary: string | null;
+  diagnosis: string;
+  candidates: PageInputCandidateInfo[];
+  checkedAt: number;
+}
+
+export type ExtensionMessage =
+  | { type: 'SWITCH_TOOL'; payload: { toolId: ToolId } }
+  | { type: 'OPEN_ALL_TOOLS' }
+  | { type: 'UPDATE_QUOTA'; payload: { toolId: ToolId; state: QuotaState } }
+  | { type: 'INCREMENT_USAGE'; payload: { toolId: ToolId } }
+  | { type: 'REFRESH_QUOTA'; payload: { toolId: ToolId } }
+  | { type: 'REFRESH_ALL_QUOTAS' }
+  | {
+      type: 'OPEN_CHROME_URL';
+      payload: { url: 'chrome://extensions/shortcuts' | 'chrome://downloads' | 'chrome://extensions' };
+    }
+  | { type: 'OPEN_TOOL_URL'; payload: { url: string; toolId?: ToolId } }
+  | { type: 'SCRAPE_QUOTA_NOW' }
+  | { type: 'GRAB_LATEST_RESPONSE' }
+  | { type: 'GRAB_PAGE_SELECTION' }
+  | { type: 'EXTRACT_LATEST_RESPONSE' }
+  | { type: 'EXTRACT_SELECTION' }
+  | { type: 'DIAGNOSE_ACTIVE_TAB' }
+  | { type: 'INSPECT_PAGE_COMPAT' }
+  | { type: 'SYNC_RULES_NOW'; payload?: { url?: string } }
+  | { type: 'DISPATCH_PROMPT'; payload: { targetToolId: ToolId; text: string; autoSubmit?: boolean } }
+  | { type: 'FILL_PROMPT'; payload: { text: string; autoSubmit?: boolean; waitTimeoutMs?: number } }
+  | { type: 'NATIVE_ARCHIVE'; payload: { project?: string; filename: string; content: string } }
+  | { type: 'NATIVE_LIST_ARCHIVES'; payload?: { project?: string } }
+  | { type: 'NATIVE_READ_ARCHIVE'; payload: { project?: string; filename: string } }
+  | { type: 'NATIVE_DELETE_ARCHIVE'; payload: { project?: string; filename: string } }
+  | { type: 'NATIVE_OPEN_ARCHIVE_DIR'; payload?: { project?: string } }
+  | { type: 'NATIVE_GET_STORAGE_STATUS' }
+  | { type: 'NATIVE_SET_STORAGE_SETTINGS'; payload: { syncEnabled: boolean; moveDownloads?: boolean } }
+  | { type: 'NATIVE_LIST_PROJECT_MEDIA'; payload: { project: string } }
+  | { type: 'NATIVE_COMPOSE_VIDEO'; payload: ComposeVideoPayload }
+  | { type: 'NATIVE_COMPOSE_IMAGE_VIDEO'; payload: ComposeImageVideoPayload }
+  | { type: 'NATIVE_OPEN_ARCHIVE_FILE'; payload: { project?: string; filename: string } }
+  | { type: 'NATIVE_REVEAL_ARCHIVE_FILE'; payload: { project?: string; filename: string } }
+  | { type: 'NATIVE_DELETE_MEDIA'; payload: { project?: string; filename: string } }
+  | { type: 'NATIVE_SCAN_RECENT_DOWNLOADS'; payload?: { project?: string } }
+  | {
+      type: 'NATIVE_IMPORT_DOWNLOAD';
+      payload: { sourcePath: string; project: string; moveFile?: boolean };
+    }
+  | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: { project?: string } };

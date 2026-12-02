@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  buildBridgeShotPrompt,
+  buildContinuityPolishPrompt,
+  splitStoryboardPrompts,
+  StoryboardItem,
+  TemplateBrief,
+  ToolId
+} from '@workspace/shared';
+
+interface UseStoryboardOptions {
+  currentProjectRef: React.MutableRefObject<string>;
+  templateBriefRef: React.MutableRefObject<TemplateBrief>;
+  draft: string;
+  setDraft: (text: string) => void;
+  setActiveTab: (tab: 'workspace' | 'storyboard' | 'archives' | 'settings') => void;
+  dispatchTextTo: (
+    targetToolId: ToolId,
+    text: string,
+    opts?: { markStoryboardId?: string; autoSubmit?: boolean }
+  ) => Promise<void>;
+  showToast: (msg: string, isError?: boolean, action?: { label: string; onClick: () => void }) => void;
+}
+
+export function useStoryboard({
+  currentProjectRef,
+  templateBriefRef,
+  draft,
+  setDraft,
+  setActiveTab,
+  dispatchTextTo,
+  showToast
+}: UseStoryboardOptions) {
+  const [storyboardItems, setStoryboardItems] = useState<StoryboardItem[]>([]);
+  const [storyboardByProject, setStoryboardByProject] = useState<
+    Record<string, StoryboardItem[]>
+  >({});
+  const storyboardByProjectRef = useRef(storyboardByProject);
+  storyboardByProjectRef.current = storyboardByProject;
+
+  const persistStoryboardForProject = useCallback(
+    (projectName: string, nextItems: StoryboardItem[]) => {
+      const nextMap = { ...storyboardByProjectRef.current, [projectName]: nextItems };
+      storyboardByProjectRef.current = nextMap;
+      setStoryboardByProject(nextMap);
+      setStoryboardItems(nextItems);
+      chrome.storage.local.set({
+        storyboardByProject: nextMap,
+        storyboardItems: nextItems
+      });
+    },
+    []
+  );
+
+  const hydrateStoryboard = useCallback(
+    (
+      storedMapRaw: Record<string, StoryboardItem[]> | undefined,
+      legacyItems: StoryboardItem[] | undefined,
+      resolvedProject: string
+    ) => {
+      const storedMap = storedMapRaw ?? {};
+      const nextMap: Record<string, StoryboardItem[]> = { ...storedMap };
+      if (!Array.isArray(nextMap[resolvedProject]) && Array.isArray(legacyItems)) {
+        nextMap[resolvedProject] = legacyItems;
+        chrome.storage.local.set({ storyboardByProject: nextMap });
+      }
+      storyboardByProjectRef.current = nextMap;
+      setStoryboardByProject(nextMap);
+      setStoryboardItems(nextMap[resolvedProject] ?? []);
+    },
+    []
+  );
+
+  const syncStoryboardForProjectSwitch = useCallback((projectName: string) => {
+    const nextList = storyboardByProjectRef.current[projectName] ?? [];
+    setStoryboardItems(nextList);
+    chrome.storage.local.set({ storyboardItems: nextList });
+  }, []);
+
+  const markStoryboardDone = useCallback(
+    (id: string) => {
+      const proj = currentProjectRef.current;
+      const list = storyboardByProjectRef.current[proj] ?? [];
+      if (!list.some((s) => s.id === id)) return;
+      const next = list.map((s) => (s.id === id ? { ...s, done: true } : s));
+      persistStoryboardForProject(proj, next);
+    },
+    [currentProjectRef, persistStoryboardForProject]
+  );
+
+  useEffect(() => {
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName?: string
+    ) => {
+      if (areaName && areaName !== 'local') return;
+      if (changes.storyboardByProject?.newValue) {
+        const nextMap = changes.storyboardByProject.newValue as Record<
+          string,
+          StoryboardItem[]
+        >;
+        storyboardByProjectRef.current = nextMap;
+        setStoryboardByProject(nextMap);
+        if (Array.isArray(nextMap[currentProjectRef.current])) {
+          setStoryboardItems(nextMap[currentProjectRef.current]);
+        }
+      } else if (Array.isArray(changes.storyboardItems?.newValue)) {
+        const items = changes.storyboardItems.newValue as StoryboardItem[];
+        setStoryboardItems(items);
+        const nextMap = { ...storyboardByProjectRef.current, [currentProjectRef.current]: items };
+        storyboardByProjectRef.current = nextMap;
+        setStoryboardByProject(nextMap);
+      }
+    };
+    chrome.storage.onChanged.addListener(onStorageChange);
+    return () => chrome.storage.onChanged.removeListener(onStorageChange);
+  }, [currentProjectRef]);
+
+  const splitDraftIntoStoryboard = useCallback(
+    (switchToStoryboardTab: boolean, mode: 'replace' | 'append' = 'replace') => {
+      const parts = splitStoryboardPrompts(draft);
+      if (parts.length === 0) {
+        showToast('未能从草稿中拆出有效分镜', true);
+        return;
+      }
+      const now = Date.now();
+      const newItems: StoryboardItem[] = parts.map((text, idx) => ({
+        id: `sb-${now}-${idx}`,
+        text,
+        done: false
+      }));
+      const proj = currentProjectRef.current;
+      const currentList = storyboardByProjectRef.current[proj] ?? [];
+      const next = mode === 'append' ? [...currentList, ...newItems] : newItems;
+      persistStoryboardForProject(proj, next);
+      if (switchToStoryboardTab) {
+        setActiveTab('storyboard');
+      }
+      showToast(
+        mode === 'append'
+          ? `已追加 ${newItems.length} 条分镜（共 ${next.length} 条）`
+          : `已拆分为 ${newItems.length} 条分镜`
+      );
+    },
+    [draft, currentProjectRef, persistStoryboardForProject, setActiveTab, showToast]
+  );
+
+  const handleToggleStoryboardDone = useCallback(
+    (id: string) => {
+      const proj = currentProjectRef.current;
+      const next = (storyboardByProjectRef.current[proj] ?? []).map((s) =>
+        s.id === id ? { ...s, done: !s.done } : s
+      );
+      persistStoryboardForProject(proj, next);
+    },
+    [currentProjectRef, persistStoryboardForProject]
+  );
+
+  const handleUpdateStoryboardItem = useCallback(
+    (id: string, newText: string) => {
+      const proj = currentProjectRef.current;
+      const next = (storyboardByProjectRef.current[proj] ?? []).map((s) =>
+        s.id === id ? { ...s, text: newText } : s
+      );
+      persistStoryboardForProject(proj, next);
+      showToast('分镜内容已更新');
+    },
+    [currentProjectRef, persistStoryboardForProject, showToast]
+  );
+
+  const handleMoveStoryboardItem = useCallback(
+    (id: string, delta: -1 | 1) => {
+      const proj = currentProjectRef.current;
+      const list = storyboardByProjectRef.current[proj] ?? [];
+      const idx = list.findIndex((s) => s.id === id);
+      const targetIdx = idx + delta;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return;
+      const next = [...list];
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      persistStoryboardForProject(proj, next);
+    },
+    [currentProjectRef, persistStoryboardForProject]
+  );
+
+  const handleAddStoryboardItem = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const proj = currentProjectRef.current;
+      const list = storyboardByProjectRef.current[proj] ?? [];
+      const next: StoryboardItem[] = [...list, { id: `sb-${Date.now()}`, text: clean, done: false }];
+      persistStoryboardForProject(proj, next);
+      showToast('已添加分镜');
+    },
+    [currentProjectRef, persistStoryboardForProject, showToast]
+  );
+
+  const handleResetAllStoryboard = useCallback(() => {
+    const proj = currentProjectRef.current;
+    const list = storyboardByProjectRef.current[proj] ?? [];
+    if (list.length === 0) return;
+    const next = list.map((s) => ({ ...s, done: false }));
+    persistStoryboardForProject(proj, next);
+    showToast('已重置全部分镜状态');
+  }, [currentProjectRef, persistStoryboardForProject, showToast]);
+
+  const handleRemoveStoryboardItem = useCallback(
+    (id: string) => {
+      const proj = currentProjectRef.current;
+      const next = (storyboardByProjectRef.current[proj] ?? []).filter((s) => s.id !== id);
+      persistStoryboardForProject(proj, next);
+    },
+    [currentProjectRef, persistStoryboardForProject]
+  );
+
+  const handleClearCompletedStoryboard = useCallback(() => {
+    const proj = currentProjectRef.current;
+    const next = (storyboardByProjectRef.current[proj] ?? []).filter((s) => !s.done);
+    persistStoryboardForProject(proj, next);
+  }, [currentProjectRef, persistStoryboardForProject]);
+
+  const handlePolishQueueContinuity = useCallback(
+    (autoSubmit?: boolean) => {
+      const list = storyboardByProjectRef.current[currentProjectRef.current] ?? [];
+      if (list.length < 2) {
+        showToast('至少需要 2 条分镜才能做队列衔接优化', true);
+        return;
+      }
+      const prompt = buildContinuityPolishPrompt(list, templateBriefRef.current);
+      setDraft(prompt);
+      chrome.storage.local.set({ draftPrompt: prompt });
+      void dispatchTextTo('gemini', prompt, { autoSubmit });
+    },
+    [currentProjectRef, templateBriefRef, setDraft, dispatchTextTo, showToast]
+  );
+
+  const handleGenerateBridgeShot = useCallback(
+    (prevText: string, nextText: string, autoSubmit?: boolean) => {
+      if (!prevText.trim() || !nextText.trim()) return;
+      const prompt = buildBridgeShotPrompt(prevText, nextText, templateBriefRef.current);
+      setDraft(prompt);
+      chrome.storage.local.set({ draftPrompt: prompt });
+      void dispatchTextTo('gemini', prompt, { autoSubmit });
+    },
+    [templateBriefRef, setDraft, dispatchTextTo]
+  );
+
+  return {
+    storyboardItems,
+    storyboardByProject,
+    hydrateStoryboard,
+    persistStoryboardForProject,
+    syncStoryboardForProjectSwitch,
+    markStoryboardDone,
+    splitDraftIntoStoryboard,
+    handleToggleStoryboardDone,
+    handleUpdateStoryboardItem,
+    handleMoveStoryboardItem,
+    handleAddStoryboardItem,
+    handleResetAllStoryboard,
+    handleRemoveStoryboardItem,
+    handleClearCompletedStoryboard,
+    handlePolishQueueContinuity,
+    handleGenerateBridgeShot
+  };
+}

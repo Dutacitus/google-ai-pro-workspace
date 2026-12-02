@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.output/
+.wxt/
+target/
+packages/desktop-launcher/src-tauri/binaries/native_host*
+!packages/desktop-launcher/src-tauri/binaries/.gitkeep
+.DS_Store
+*.log

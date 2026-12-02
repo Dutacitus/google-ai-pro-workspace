@@ -1,0 +1,366 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActionResult,
+  ComposeImageVideoPayload,
+  ComposeVideoPayload,
+  ExtensionMessage,
+  hideProjectMedia,
+  MediaSyncEvent,
+  NativeActionResult,
+  partitionVisibleProjectMedia,
+  ProjectMediaEntry,
+  RecentDownloadCandidate,
+  restoreProjectMedia,
+  sanitizeHiddenMediaByProject,
+  ToolId
+} from '@workspace/shared';
+
+interface UseProjectMediaOptions {
+  currentProject: string;
+  currentProjectRef: React.MutableRefObject<string>;
+  mountTimeRef: React.MutableRefObject<number>;
+  sendExtMessage: <T extends ActionResult = ActionResult>(
+    msg: ExtensionMessage,
+    timeoutMs?: number
+  ) => Promise<T>;
+  refreshArchivesQuietly: () => Promise<unknown>;
+  setIsWorking: (working: boolean) => void;
+  setActiveTab: (tab: 'workspace' | 'storyboard' | 'archives' | 'settings') => void;
+  switchTool: (toolId: ToolId) => void;
+  showToast: (msg: string, isError?: boolean, action?: { label: string; onClick: () => void }) => void;
+}
+
+export function useProjectMedia({
+  currentProject,
+  currentProjectRef,
+  mountTimeRef,
+  sendExtMessage,
+  refreshArchivesQuietly,
+  setIsWorking,
+  setActiveTab,
+  switchTool,
+  showToast
+}: UseProjectMediaOptions) {
+  const [projectMedia, setProjectMedia] = useState<ProjectMediaEntry[]>([]);
+  const [hiddenMediaByProject, setHiddenMediaByProject] = useState<Record<string, string[]>>({});
+  const [recentDownloads, setRecentDownloads] = useState<RecentDownloadCandidate[]>([]);
+  const [lastComposedOutput, setLastComposedOutput] = useState<{
+    project: string;
+    filename: string;
+    sizeBytes: number;
+  } | null>(null);
+  const [isComposing, setIsComposing] = useState(false);
+
+  const mediaReqSeqRef = useRef(0);
+  const hiddenMediaByProjectRef = useRef(hiddenMediaByProject);
+  hiddenMediaByProjectRef.current = hiddenMediaByProject;
+
+  const refreshProjectMedia = useCallback(
+    async (projectName: string) => {
+      const seq = ++mediaReqSeqRef.current;
+      const res = await sendExtMessage<
+        NativeActionResult<{ media: ProjectMediaEntry[]; activeDir: string }>
+      >({
+        type: 'NATIVE_LIST_PROJECT_MEDIA',
+        payload: { project: projectName }
+      });
+      if (seq !== mediaReqSeqRef.current) return res;
+      if (res.ok && res.data) {
+        setProjectMedia(res.data.media ?? []);
+      }
+      return res;
+    },
+    [sendExtMessage]
+  );
+
+  const hydrateHiddenMedia = useCallback((raw: unknown) => {
+    const clean = sanitizeHiddenMediaByProject(raw);
+    hiddenMediaByProjectRef.current = clean;
+    setHiddenMediaByProject(clean);
+  }, []);
+
+  const applyRestoredHiddenMedia = useCallback((next: Record<string, string[]>) => {
+    const clean = sanitizeHiddenMediaByProject(next);
+    hiddenMediaByProjectRef.current = clean;
+    setHiddenMediaByProject(clean);
+  }, []);
+
+  const resetRecentDownloads = useCallback(() => {
+    setRecentDownloads([]);
+  }, []);
+
+  useEffect(() => {
+    void refreshProjectMedia(currentProject);
+  }, [currentProject, refreshProjectMedia]);
+
+  useEffect(() => {
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName?: string
+    ) => {
+      if (areaName && areaName !== 'local') return;
+      if (changes.mediaUpdatedAt) {
+        void refreshProjectMedia(currentProjectRef.current);
+      }
+      if (changes.lastMediaSync?.newValue) {
+        const ev = changes.lastMediaSync.newValue as MediaSyncEvent;
+        if (ev.at > mountTimeRef.current) {
+          void refreshProjectMedia(currentProjectRef.current);
+          if (ev.ok) {
+            showToast(`已归集 ${ev.filename} →「${ev.project}」`, false, {
+              label: '去合成 →',
+              onClick: () => setActiveTab('archives')
+            });
+          } else {
+            showToast(ev.message, true);
+          }
+        }
+      }
+      if (changes.hiddenMediaByProject) {
+        const nextHidden = sanitizeHiddenMediaByProject(changes.hiddenMediaByProject.newValue);
+        hiddenMediaByProjectRef.current = nextHidden;
+        setHiddenMediaByProject(nextHidden);
+      }
+    };
+    chrome.storage.onChanged.addListener(onStorageChange);
+    return () => chrome.storage.onChanged.removeListener(onStorageChange);
+  }, [currentProjectRef, mountTimeRef, refreshProjectMedia, setActiveTab, showToast]);
+
+  const { visible: visibleProjectMedia, hidden: hiddenProjectMedia } = useMemo(
+    () => partitionVisibleProjectMedia(projectMedia, hiddenMediaByProject[currentProject]),
+    [projectMedia, hiddenMediaByProject, currentProject]
+  );
+
+  const rawVideoCount = useMemo(
+    () => visibleProjectMedia.filter((m) => m.kind === 'video' && !m.isOutput).length,
+    [visibleProjectMedia]
+  );
+
+  const audioCount = useMemo(
+    () => visibleProjectMedia.filter((m) => m.kind === 'audio').length,
+    [visibleProjectMedia]
+  );
+
+  const outputCount = useMemo(
+    () => visibleProjectMedia.filter((m) => m.kind === 'video' && m.isOutput).length,
+    [visibleProjectMedia]
+  );
+
+  const handleOpenArchiveFile = useCallback(
+    async (project: string, filename: string) => {
+      const res = await sendExtMessage({
+        type: 'NATIVE_OPEN_ARCHIVE_FILE',
+        payload: { project, filename }
+      });
+      showToast(res.message, !res.ok);
+    },
+    [sendExtMessage, showToast]
+  );
+
+  const handleRevealArchiveFile = useCallback(
+    async (project: string, filename: string) => {
+      const res = await sendExtMessage({
+        type: 'NATIVE_REVEAL_ARCHIVE_FILE',
+        payload: { project, filename }
+      });
+      showToast(res.message, !res.ok);
+    },
+    [sendExtMessage, showToast]
+  );
+
+  const runComposePipeline = useCallback(
+    async (msg: ExtensionMessage, project: string, progressLabel: string) => {
+      if (isComposing) return;
+      setIsComposing(true);
+      showToast(progressLabel);
+      const res = await sendExtMessage<
+        NativeActionResult<{ filename: string; path: string; sizeBytes: number; project: string }>
+      >(msg, 620_000);
+      setIsComposing(false);
+      if (!res.ok) {
+        showToast(res.message, true);
+        return;
+      }
+      if (res.data) {
+        setLastComposedOutput({
+          project: res.data.project,
+          filename: res.data.filename,
+          sizeBytes: res.data.sizeBytes
+        });
+      }
+      void refreshProjectMedia(project);
+      void refreshArchivesQuietly();
+      const kb = Math.max(1, Math.round((res.data?.sizeBytes ?? 0) / 1024));
+      showToast(
+        `${res.message}（${kb} KB）`,
+        false,
+        res.data
+          ? {
+              label: '播放成片 ▶',
+              onClick: () => void handleOpenArchiveFile(res.data!.project, res.data!.filename)
+            }
+          : undefined
+      );
+    },
+    [
+      isComposing,
+      sendExtMessage,
+      refreshProjectMedia,
+      refreshArchivesQuietly,
+      handleOpenArchiveFile,
+      showToast
+    ]
+  );
+
+  const handleComposeVideo = useCallback(
+    async (payload: ComposeVideoPayload) => {
+      await runComposePipeline(
+        { type: 'NATIVE_COMPOSE_VIDEO', payload },
+        payload.project,
+        '正在用本机 FFmpeg 合成视频，请稍候...'
+      );
+    },
+    [runComposePipeline]
+  );
+
+  const handleComposeImageVideo = useCallback(
+    async (payload: ComposeImageVideoPayload) => {
+      await runComposePipeline(
+        { type: 'NATIVE_COMPOSE_IMAGE_VIDEO', payload },
+        payload.project,
+        '正在将图片与配音/配乐合成为视频，请稍候...'
+      );
+    },
+    [runComposePipeline]
+  );
+
+  const handleOpenVoiceoverTool = useCallback(async () => {
+    const res = await sendExtMessage({
+      type: 'OPEN_TOOL_URL',
+      payload: {
+        url: 'https://aistudio.google.com/generate-speech',
+        toolId: 'aistudio'
+      }
+    });
+    if (!res.ok) {
+      showToast(res.message, true);
+    }
+  }, [sendExtMessage, showToast]);
+
+  const handleRestoreHiddenMedia = useCallback(
+    (project: string, filename?: string) => {
+      const next = restoreProjectMedia(hiddenMediaByProjectRef.current, project, filename);
+      hiddenMediaByProjectRef.current = next;
+      setHiddenMediaByProject(next);
+      chrome.storage.local.set({ hiddenMediaByProject: next });
+      showToast(filename ? `已恢复到列表：${filename}` : '已恢复本项目的全部移出素材');
+    },
+    [showToast]
+  );
+
+  const handleHideMedia = useCallback(
+    (project: string, filename: string) => {
+      const next = hideProjectMedia(hiddenMediaByProjectRef.current, project, filename);
+      hiddenMediaByProjectRef.current = next;
+      setHiddenMediaByProject(next);
+      chrome.storage.local.set({ hiddenMediaByProject: next });
+      showToast(`已从列表移出「${filename}」（本地原文件已保留）`, false, {
+        label: '撤销',
+        onClick: () => handleRestoreHiddenMedia(project, filename)
+      });
+    },
+    [handleRestoreHiddenMedia, showToast]
+  );
+
+  const handleScanRecentDownloads = useCallback(async () => {
+    const proj = currentProjectRef.current;
+    setIsWorking(true);
+    const res = await sendExtMessage<NativeActionResult<{ items: RecentDownloadCandidate[] }>>({
+      type: 'NATIVE_SCAN_RECENT_DOWNLOADS',
+      payload: { project: proj }
+    });
+    setIsWorking(false);
+    if (!res.ok) {
+      showToast(res.message, true);
+      return;
+    }
+    const items = res.data?.items ?? [];
+    setRecentDownloads(items);
+    if (items.length === 0) {
+      showToast('下载目录近 72 小时无未导入的音视频/图片');
+    }
+  }, [currentProjectRef, sendExtMessage, setIsWorking, showToast]);
+
+  const handleImportDownload = useCallback(
+    async (sourcePath: string, moveFile = false) => {
+      const proj = currentProjectRef.current;
+      setIsWorking(true);
+      const res = await sendExtMessage<NativeActionResult<{ filename?: string; path?: string }>>({
+        type: 'NATIVE_IMPORT_DOWNLOAD',
+        payload: { sourcePath, project: proj, moveFile }
+      });
+      setIsWorking(false);
+      if (res.ok) {
+        setRecentDownloads((prev) => prev.filter((d) => d.path !== sourcePath));
+        const importedNames = new Set<string>();
+        const baseName = sourcePath.replace(/\\/g, '/').split('/').pop()?.trim();
+        if (baseName) importedNames.add(baseName);
+        if (typeof res.data?.filename === 'string' && res.data.filename.trim()) {
+          importedNames.add(res.data.filename.trim());
+        }
+        let nextHidden = hiddenMediaByProjectRef.current;
+        for (const name of importedNames) {
+          nextHidden = restoreProjectMedia(nextHidden, proj, name);
+        }
+        if (nextHidden !== hiddenMediaByProjectRef.current) {
+          hiddenMediaByProjectRef.current = nextHidden;
+          setHiddenMediaByProject(nextHidden);
+          chrome.storage.local.set({ hiddenMediaByProject: nextHidden });
+        }
+        void refreshProjectMedia(proj);
+      }
+      showToast(res.message, !res.ok);
+    },
+    [currentProjectRef, refreshProjectMedia, sendExtMessage, setIsWorking, showToast]
+  );
+
+  const handleOpenColabComposer = useCallback(async () => {
+    const proj = currentProjectRef.current;
+    const res = await sendExtMessage<NativeActionResult<{ filename: string; path: string }>>({
+      type: 'NATIVE_EXPORT_COLAB_NOTEBOOK',
+      payload: { project: proj }
+    });
+    switchTool('colab');
+    if (res.ok) {
+      showToast(`已生成「${proj}」专用 Colab 剪辑模板并打开 Colab`);
+    } else {
+      showToast(`已打开 Colab（导出模板失败：${res.message}）`, true);
+    }
+  }, [currentProjectRef, sendExtMessage, showToast, switchTool]);
+
+  return {
+    hiddenMediaByProject,
+    visibleProjectMedia,
+    hiddenProjectMedia,
+    rawVideoCount,
+    audioCount,
+    outputCount,
+    recentDownloads,
+    lastComposedOutput,
+    isComposing,
+    refreshProjectMedia,
+    hydrateHiddenMedia,
+    applyRestoredHiddenMedia,
+    resetRecentDownloads,
+    handleComposeVideo,
+    handleComposeImageVideo,
+    handleOpenVoiceoverTool,
+    handleOpenArchiveFile,
+    handleRevealArchiveFile,
+    handleHideMedia,
+    handleRestoreHiddenMedia,
+    handleScanRecentDownloads,
+    handleImportDownload,
+    handleOpenColabComposer
+  };
+}

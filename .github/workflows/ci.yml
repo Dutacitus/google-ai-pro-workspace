@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ts-quality:
+    name: TypeScript / Lint / Vitest / Extension Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare WXT types
+        run: pnpm --filter @workspace/extension exec wxt prepare
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: ESLint
+        run: pnpm lint
+
+      - name: Vitest suite
+        run: pnpm test:ts
+
+      - name: Reproducible extension build
+        env:
+          REPRODUCIBLE_BUILD: '1'
+        run: pnpm build:ext
+
+  rust-native-host:
+    name: Rust Native Host (Clippy + Test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop-launcher/native-host
+
+      - name: Clippy native-host
+        working-directory: packages/desktop-launcher/native-host
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test native-host
+        working-directory: packages/desktop-launcher/native-host
+        run: cargo test
+
+  rust-tauri:
+    name: Rust Tauri Launcher (Clippy + Test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop-launcher/src-tauri
+
+      # tauri_build 在编译期会校验 externalBin（sidecar）与 resources（扩展产物）是否存在，
+      # 二者均被 .gitignore 排除，因此 CI 需要先生成
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build extension resources
+        env:
+          REPRODUCIBLE_BUILD: '1'
+        run: pnpm build:ext
+
+      - name: Prepare native_host sidecar
+        run: pnpm prepare:sidecar
+
+      - name: Clippy src-tauri
+        working-directory: packages/desktop-launcher/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test src-tauri
+        working-directory: packages/desktop-launcher/src-tauri
+        run: cargo test

@@ -1,0 +1,104 @@
+# Google AI Pro 聚合工作台技术架构方案 (V1–V4.5)
+
+## 一、 核心需求与可行性边界
+
+### 1. 需求目标
+
+- 聚合 Google AI Pro 订阅包含的核心创作工具：Gemini、NotebookLM (Gemini Notebook)、Flow（图/视频）、Flow Music（音乐）、AI Studio（免费语音）与 Colab（云端剪辑）。
+- 仅登录一次 Google 账号，在同一工作台中无缝切换不同工具，并汇总展示对应额度状态。
+- 不额外充值购买开发者 API，100% 消耗已付费的 Google AI Pro 订阅额度。
+- 规避谷歌对嵌入式浏览器的安全风控拦截，同时具备清晰的分层与模块化架构。
+
+### 2. 架构选型结论：为什么选择“真实 Chrome + MV3 扩展 + Tauri 启动器”？
+
+| 备选方案 | 能否消耗 Pro 订阅 | 登录风控风险 | 落地可行性 |
+| :--- | :--- | :--- | :--- |
+| 纯 Web SaaS (iframe 嵌套) | 不可行 | N/A | 谷歌全系禁用 iframe (X-Frame-Options / CSP)，且无消费级订阅 API |
+| 纯 Web SaaS (官方 API 重写) | 不可以（需另付 API 费用） | 零风险 | 违背“不额外充值”的核心前提；Flow Credits 明确不可与 API 互通 |
+| Electron 封装 WebView | 可以 | 中高（易触发“浏览器不安全”拦截） | 需持续对抗 UA/Client Hints 检测，且难以兼容 Passkey 与硬件 2FA |
+| 本机真实 Chrome + 扩展 + Tauri 启动器（本方案） | 可以（100% 订阅额度） | 极低（纯原生浏览器） | 最佳平衡点：原生通过所有登录验证，独立 Profile 隔离出类桌面软件体验 |
+
+## 二、 四层可扩展模块化架构
+
+```text
++-----------------------------------------------------------------------+
+|  Layer 4: 桌面启动器与原生桥接层 (packages/desktop-launcher)           |
+|  - src-tauri/: 多账号 Chrome Profile 隔离管理、自动放行下载、托盘直达   |
+|  - native-host/src/: 模块化二进制宿主                                  |
+|    * protocol.rs (4字节长度头 JSON 协议与请求/响应契约)                 |
+|    * util.rs (原子写盘、超时子进程清理、路径穿越净化、OS 壳调用)        |
+|    * archive.rs (文本归档 CRUD、云盘开关、Colab Notebook 生成)          |
+|    * media.rs (媒体探测缓存 media-meta-cache.json、下载目录增量扫描)   |
+|    * compose.rs (FFmpeg 多视频 xfade / 图文混剪 / 双轨 amix / SRT 烧录) |
+|    * quota.rs (父进程链工作区探测与并发安全额度快照持久化)              |
++-----------------------------------+-----------------------------------+
+                                    | Native Messaging (stdio)
+                                    v
++-----------------------------------------------------------------------+
+|  Layer 3: Chrome MV3 扩展与 Side Panel (packages/extension)           |
+|  - background.ts: 标签页池复用、派发前就绪预检、下载追踪持久化、热更新  |
+|  - sidepanel/hooks/: 领域状态解耦与多窗口 storage.onChanged 同步       |
+|    * useTemplateBriefs.ts (按项目简报、300ms防抖+失焦落盘、方案预设)   |
+|    * useStoryboard.ts (分镜队列持久化和连续性精修/桥接镜)               |
+|    * useProjectMedia.ts (素材列表、非破坏式移出/恢复、FFmpeg 调用管道)  |
+|  - sidepanel/components/: WorkspaceTab / StoryboardTemplatesTab /     |
+|    ArchivesTab / SettingsTab + ErrorBoundary                          |
++-----------------------------------+-----------------------------------+
+                                    | Chrome Extension Messaging
+                                    v
++-----------------------------------------------------------------------+
+|  Layer 2: 网页适配与悬浮胶囊层 (packages/extension/adapters)          |
+|  - BaseToolAdapter + dom-input.ts: 零重排 DOM 提取与兼容性报告诊断    |
+|  - floating-dock.ts: 闭式 Shadow DOM (data-gaw-ui) 右侧悬浮快切胶囊   |
++-----------------------------------+-----------------------------------+
+                                    | Shared Contracts & Hot-Update Rules
+                                    v
++-----------------------------------------------------------------------+
+|  Layer 1: 共享协议、模板渲染与质量评估层 (packages/shared)              |
+|  - Strict ToolId 联合类型 (BuiltinToolId | `custom-${string}` | ...)  |
+|  - 39 套四领域内置双语模板（视频/音乐/图片/文案资料）、renderTemplate  |
+|  - evaluatePromptQuality() 实时评分与 classifyNonCreationPageHint()   |
+|  - sanitizeImportedBackup() (v1/v2 兼容迁移) 与独立模板包合并          |
++-----------------------------------------------------------------------+
+```
+
+## 三、 工具真实域名与适配策略
+
+所有工具采用 `urlPrefixes: string[]` 多前缀边界匹配（防范域名前缀欺骗如 `flow.google.evil.com`）：
+
+| 工具 ID | 工具名称 | 主入口 URL | 兼容匹配前缀 | 额度展示方式 |
+| :--- | :--- | :--- | :--- | :--- |
+| `gemini` | Gemini | `https://gemini.google.com/app` | `gemini.google.com` | 动态限额，标记 Pro 在线状态 |
+| `notebooklm` | NotebookLM | `https://notebook.google.com/` | `notebook.google.com`, `notebooklm.google.com` | 动态限额，标记 Pro 在线状态 |
+| `flow` | Flow (图/视频) | `https://flow.google.com/` | `flow.google.com`, `flow.google`, `labs.google/fx/tools/flow` | 精准选择器 + 正则提取 AI Credits |
+| `flowmusic` | Flow Music | `https://www.flowmusic.app/` | `www.flowmusic.app`, `flowmusic.app`, `flowmusic.google`, `flowmusic.google.com`, `labs.google/fx/tools/music-fx` | 精准选择器 + 顶栏容器正则提取 AI Credits |
+| `aistudio` | AI Studio (配音) | `https://aistudio.google.com/` | `aistudio.google.com`, `makersuite.google.com` | 免费生成语音配音与长文本 Prompt |
+| `colab` | Colab (剪辑) | `https://colab.research.google.com/` | `colab.research.google.com` | 云端算力在线（不挂载自动填表） |
+
+## 四、 模板引擎、创作简报与配置迁移设计
+
+1. **内置模板静默升级（`LEGACY_DEFAULT_TEMPLATE_CONTENTS` + `mergeDefaultTemplates`）**
+   - 当扩展随版本更新升级了内置模板（如新增 `{{画幅}}`/`{{避坑}}` 条件块或优化 `outputLang`）时，启动读取 `promptTemplates` 会比对每条内置模板的历史内容哈希/原文清单。
+   - 若用户未手动修改过该模板（命中 `LEGACY_DEFAULT_TEMPLATE_CONTENTS[id]`），则静默升级为新版正文与元数据；若用户已魔改，则完整保留用户文案并补全缺失的分类与语言字段；所有自定义模板（`custom-tpl-*`）独立保留并支持通过 JSON 独立导入导出。
+2. **结构化创作简报与语言感知（`TemplateBrief` & `inferTemplateOutputLang`）**
+   - 简报按当前项目隔离保存在 `briefByProject`（首次加载自动兼容迁移旧版全局 `templateTopic` / `templateStyle` / `templateBriefExtras`），输入时内存即时渲染预览，存储层采用 300ms 防抖 + `onBlur`/`pagehide`/切换项目强制落盘，减少高频 `chrome.storage` 写入。
+   - 使用严格的联合类型 `ToolId` 在编译期杜绝拼写错误，由共享函数 `inferTemplateOutputLang()` 统一判定 `flow` / `flowmusic` 走纯英文渲染路径。针对英文模板下误含中文字符的场景，UI 提供一键 **「✨ 用 Gemini 译为英文」** 触发 `buildGeminiTranslatePrompt()` 自动翻译润色。
+3. **配置备份 `version: 2` 与多窗口同步**
+   - `handleExportBackup` 导出完整用户状态（含 `pinnedTemplateIds`、`briefByProject`、`briefPresets`、`hiddenMediaByProject`、`floatingDockEnabled` 等全部键值）；`sanitizeImportedBackup()` 同时兼容 `v1` 与 `v2` 备份文件，严格过滤非法 URL 协议与超限数组。
+   - 各 Hook 统一订阅 `chrome.storage.onChanged`（限定 `local` 区域），并在活跃编辑期间通过 `dirtyRef` 防止多侧栏窗口互相覆盖正在输入的文本。
+
+## 五、 关键工程、安全与权限设计
+
+1. **避免页面掉帧（No-Reflow 与限定容器额度采集）**
+   - 严禁在 `MutationObserver` 回调中读取 `document.body.innerText`，统一改用跳过 `<script>`/`<style>` 的可见文本提取，优先精准 CSS 选择器，兜底仅扫描顶栏/导航容器；未配置抓取规则的工具（Gemini、NotebookLM）不挂常驻 `MutationObserver`。
+2. **派发前就绪预检与 SPA 竞态处理**
+   - `background.ts` 在复用已有标签页派发 Prompt 前，先检查 `accounts.google.com` 登录页，再发起轻量 `INSPECT_PAGE_COMPAT` 预检；若脚本在线但无可见输入框且 URL 命中非创作路径（`classifyNonCreationPageHint`），立即返回可操作引导与「页面诊断」入口，避免无谓等待超时。
+3. **扩展权限最小化说明（`host_permissions` vs `optional_host_permissions`）**
+   - 所有官方内置站点域名均显式收敛在 `host_permissions` 中。
+   - Manifest 保留 `optional_host_permissions: ['https://*/*']`，是因为工作台允许用户在「设置 → 自定义 AI 工具」中输入任意第三方 HTTPS AI 网站，扩展仅在用户主动添加该自定义工具时通过 `chrome.permissions.request({ origins: [originPrefix + '/*'] })` 弹出一次性按域名授权，不在安装阶段索取全网读取权限。
+   - `tabs` 与 `scripting` 仅用于在目标工具标签页已存在时聚焦激活、在内容脚本尚未加载时按需补注入。
+4. **Native Messaging 安全加固与原子操作**
+   - 全流程强制通过 `sanitize_filename()`、`validate_existing_filename()` 与 `check_canonical_under()` 阻断 `../` 路径穿越与符号链接逃逸；stdio 收发严格限制 10MB 输入 / 1MB 输出；文件写盘及 FFmpeg 合成均先写入唯一临时文件再 `rename`，配合超时强杀隔离与 1MB 滚动诊断日志。
+   - 媒体列表删除默认采用非破坏式清单移出（`hiddenMediaByProject`），保留原始素材文件不被误删，可随时撤销恢复。
+5. **可复现构建与持续集成**
+   - `packages/extension/wxt.config.ts` 默认在 `version_name` 追加本地构建时间戳以便核对热更新覆盖是否成功；在 CI 或设置 `REPRODUCIBLE_BUILD=1` 时省略动态时间戳以生成确定性 Manifest（仅保留 `"version": "3.0.0"`），也可通过 `BUILD_VERSION_STAMP` 指定固定标签。

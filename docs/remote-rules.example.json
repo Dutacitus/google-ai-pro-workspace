@@ -1,0 +1,36 @@
+{
+  "version": "3.1.0",
+  "tools": {
+    "flow": {
+      "quotaRule": {
+        "selectors": [
+          "[data-testid=\"credits-balance\"]",
+          "header button",
+          "[aria-label*=\"credit\" i]"
+        ],
+        "fallbackContainerSelectors": ["header", "nav", "[role=\"banner\"]"],
+        "regex": "(\\d[\\d,]*)\\s*(credits|AI credits|积分)",
+        "format": "剩余: $1 积分",
+        "fallbackText": "等待同步积分"
+      }
+    },
+    "flowmusic": {
+      "urlPrefixes": [
+        "https://www.flowmusic.app",
+        "https://flowmusic.app",
+        "https://flowmusic.google",
+        "https://flowmusic.google.com",
+        "https://labs.google/fx/tools/music-fx"
+      ],
+      "defaultUrl": "https://www.flowmusic.app/"
+    },
+    "whisk": {
+      "name": "Whisk (图像实验)",
+      "urlPrefixes": ["https://labs.google/fx/tools/whisk"],
+      "defaultUrl": "https://labs.google/fx/tools/whisk",
+      "quotaRule": {
+        "fallbackText": "Labs 在线"
+      }
+    }
+  }
+}
