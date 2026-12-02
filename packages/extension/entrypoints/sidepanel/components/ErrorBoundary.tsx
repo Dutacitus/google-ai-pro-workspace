@@ -42,8 +42,8 @@ export class ErrorBoundary extends React.Component<
       <div
         style={{
           padding: 16,
-          color: '#e3e3e3',
-          background: '#131314',
+          color: 'var(--text, #e3e3e3)',
+          background: 'var(--bg, #131314)',
           minHeight: '100vh',
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: 13,
@@ -52,19 +52,19 @@ export class ErrorBoundary extends React.Component<
       >
         <div
           style={{
-            background: '#1e1f20',
-            border: '1px solid #4d2e2b',
+            background: 'var(--surface, #1e1f20)',
+            border: '1px solid var(--red-border, #4d2e2b)',
             borderRadius: 10,
             padding: 14
           }}
         >
-          <div style={{ fontWeight: 700, color: '#f28b82', marginBottom: 6 }}>
+          <div style={{ fontWeight: 700, color: 'var(--red, #f28b82)', marginBottom: 6 }}>
             工作台界面发生异常
           </div>
           <div
             style={{
               fontSize: 11,
-              color: '#9aa0a6',
+              color: 'var(--text-dim, #9aa0a6)',
               marginBottom: 12,
               wordBreak: 'break-word'
             }}
@@ -79,8 +79,8 @@ export class ErrorBoundary extends React.Component<
                 padding: '6px 12px',
                 borderRadius: 6,
                 border: 'none',
-                background: '#8ab4f8',
-                color: '#0b192e',
+                background: 'var(--accent, #a8c7fa)',
+                color: 'var(--accent-ink, #062e6f)',
                 fontWeight: 600,
                 cursor: 'pointer'
               }}
@@ -93,9 +93,9 @@ export class ErrorBoundary extends React.Component<
               style={{
                 padding: '6px 12px',
                 borderRadius: 6,
-                border: '1px solid #3c4043',
-                background: '#282a2c',
-                color: '#e3e3e3',
+                border: '1px solid var(--border, #333537)',
+                background: 'var(--surface-2, #282a2c)',
+                color: 'var(--text, #e3e3e3)',
                 cursor: 'pointer'
               }}
             >

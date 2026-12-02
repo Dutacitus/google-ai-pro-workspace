@@ -15,18 +15,28 @@
   --green-ink: #0d3b1e;
   --amber: #fbbc04;
   --amber-bg: #2f2419;
+  --amber-ink: #211800;
   --red: #f28b82;
   --red-bg: #361c1a;
   --danger-ink: #410e0b;
   --text: #e3e3e3;
   --text-muted: #c4c7c5;
-  --text-dim: #8e918f;
+  --text-dim: #9aa0a6;
   --badge-video-text: #b7d2fc;
   --badge-music-text: #7ee29a;
   --badge-image-text: #dfb4ff;
   --badge-text-text: #f6c969;
   --tip-text: #a9d9ff;
   --warn-text: #f6c25b;
+  --disabled-bg: #242628;
+  --disabled-text: #9aa0a6;
+  --accent-border: rgba(168, 199, 250, 0.35);
+  --accent-border-subtle: rgba(168, 199, 250, 0.25);
+  --green-border: rgba(129, 201, 149, 0.35);
+  --amber-border: rgba(251, 188, 4, 0.38);
+  --red-border: rgba(242, 139, 130, 0.38);
+  --purple-bg: rgba(197, 138, 249, 0.14);
+  --purple-border: rgba(197, 138, 249, 0.32);
   color-scheme: dark;
 }
 
@@ -42,23 +52,33 @@
   --accent: #1a56db;
   --accent-bg: #e8f0fe;
   --accent-ink: #ffffff;
-  --green: #18794e;
+  --green: #146c43;
   --green-bg: #e6f4ea;
   --green-ink: #ffffff;
-  --amber: #b45309;
+  --amber: #9a4a00;
   --amber-bg: #fef3c7;
+  --amber-ink: #ffffff;
   --red: #c5221f;
   --red-bg: #fce8e6;
   --danger-ink: #ffffff;
   --text: #1f2328;
-  --text-muted: #57606a;
-  --text-dim: #6e7781;
+  --text-muted: #424a53;
+  --text-dim: #57606a;
   --badge-video-text: #1a56db;
-  --badge-music-text: #18794e;
+  --badge-music-text: #146c43;
   --badge-image-text: #7e22ce;
-  --badge-text-text: #b45309;
+  --badge-text-text: #9a4a00;
   --tip-text: #1a56db;
-  --warn-text: #92400e;
+  --warn-text: #8a3e00;
+  --disabled-bg: #e6ebf1;
+  --disabled-text: #57606a;
+  --accent-border: rgba(26, 86, 219, 0.35);
+  --accent-border-subtle: rgba(26, 86, 219, 0.24);
+  --green-border: rgba(20, 108, 67, 0.32);
+  --amber-border: rgba(154, 74, 0, 0.35);
+  --red-border: rgba(197, 34, 31, 0.35);
+  --purple-bg: #f3e8ff;
+  --purple-border: rgba(126, 34, 206, 0.3);
   color-scheme: light;
 }
 
@@ -75,23 +95,33 @@
     --accent: #1a56db;
     --accent-bg: #e8f0fe;
     --accent-ink: #ffffff;
-    --green: #18794e;
+    --green: #146c43;
     --green-bg: #e6f4ea;
     --green-ink: #ffffff;
-    --amber: #b45309;
+    --amber: #9a4a00;
     --amber-bg: #fef3c7;
+    --amber-ink: #ffffff;
     --red: #c5221f;
     --red-bg: #fce8e6;
     --danger-ink: #ffffff;
     --text: #1f2328;
-    --text-muted: #57606a;
-    --text-dim: #6e7781;
+    --text-muted: #424a53;
+    --text-dim: #57606a;
     --badge-video-text: #1a56db;
-    --badge-music-text: #18794e;
+    --badge-music-text: #146c43;
     --badge-image-text: #7e22ce;
-    --badge-text-text: #b45309;
+    --badge-text-text: #9a4a00;
     --tip-text: #1a56db;
-    --warn-text: #92400e;
+    --warn-text: #8a3e00;
+    --disabled-bg: #e6ebf1;
+    --disabled-text: #57606a;
+    --accent-border: rgba(26, 86, 219, 0.35);
+    --accent-border-subtle: rgba(26, 86, 219, 0.24);
+    --green-border: rgba(20, 108, 67, 0.32);
+    --amber-border: rgba(154, 74, 0, 0.35);
+    --red-border: rgba(197, 34, 31, 0.35);
+    --purple-bg: #f3e8ff;
+    --purple-border: rgba(126, 34, 206, 0.3);
     color-scheme: light;
   }
 }
@@ -152,6 +182,7 @@ select:focus-visible {
 }
 
 .sp-root {
+  background: var(--bg);
   padding: 10px 11px 14px;
   min-height: 100vh;
 }
@@ -224,7 +255,7 @@ select:focus-visible {
 .tab-btn.is-active {
   background: var(--accent-bg);
   color: var(--accent);
-  border-color: rgba(168, 199, 250, 0.25);
+  border-color: var(--accent-border-subtle);
   font-weight: 600;
 }
 
@@ -258,15 +289,10 @@ select:focus-visible {
   transform: translateY(0.5px);
 }
 
-.sp-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .sp-btn-primary {
   background: var(--accent-bg);
   color: var(--accent);
-  border-color: rgba(168, 199, 250, 0.35);
+  border-color: var(--accent-border);
   font-weight: 600;
 }
 
@@ -311,7 +337,7 @@ select:focus-visible {
 .sp-btn-danger {
   background: transparent;
   color: var(--red);
-  border-color: rgba(242, 139, 130, 0.35);
+  border-color: var(--red-border);
 }
 
 .sp-btn-danger:hover:not(:disabled) {
@@ -324,6 +350,14 @@ select:focus-visible {
   color: var(--danger-ink);
   border-color: transparent;
   font-weight: 600;
+}
+
+.sp-btn:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  border-color: var(--border);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .sp-btn-icon {
@@ -344,6 +378,12 @@ select:focus-visible {
   font-size: 12px;
   font-family: inherit;
   transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.sp-input::placeholder,
+.sp-textarea::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
 }
 
 .sp-input:hover,
@@ -461,7 +501,7 @@ select:focus-visible {
   padding: 6px 8px;
   border-radius: 7px;
   background: var(--accent-bg);
-  border: 1px solid rgba(168, 199, 250, 0.35);
+  border: 1px solid var(--accent-border);
   font-size: 11px;
   color: var(--accent);
 }
@@ -527,13 +567,13 @@ select:focus-visible {
 .status-pill-ok {
   background: var(--green-bg);
   color: var(--green);
-  border: 1px solid rgba(129, 201, 149, 0.3);
+  border: 1px solid var(--green-border);
 }
 
 .status-pill-warn {
-  background: rgba(251, 188, 4, 0.14);
+  background: var(--amber-bg);
   color: var(--amber);
-  border: 1px solid rgba(251, 188, 4, 0.35);
+  border: 1px solid var(--amber-border);
 }
 
 .status-pill-muted {
@@ -600,7 +640,7 @@ select:focus-visible {
 }
 
 .pipeline-step.is-done {
-  border-color: rgba(129, 201, 149, 0.35);
+  border-color: var(--green-border);
   background: var(--green-bg);
   color: var(--green);
 }
@@ -619,7 +659,6 @@ select:focus-visible {
 
 .pipeline-step-meta {
   font-size: 9px;
-  opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -664,7 +703,7 @@ select:focus-visible {
   font-size: 10px;
   padding: 3px 7px;
   border-radius: 999px;
-  border: 1px dashed rgba(168, 199, 250, 0.4);
+  border: 1px dashed var(--accent-border);
   background: var(--accent-bg);
   color: var(--accent);
   cursor: pointer;
@@ -716,7 +755,7 @@ select:focus-visible {
 
 .auto-submit-pill.is-on {
   color: var(--amber);
-  border-color: rgba(251, 188, 4, 0.45);
+  border-color: var(--amber-border);
   background: var(--amber-bg);
 }
 
@@ -739,7 +778,7 @@ select:focus-visible {
   line-height: 1.25;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px dashed rgba(168, 199, 250, 0.35);
+  border: 1px dashed var(--accent-border);
   background: var(--surface);
   color: var(--text-dim);
   cursor: pointer;
@@ -816,8 +855,8 @@ select:focus-visible {
 .tpl-subfilter-pill.is-active {
   color: var(--accent);
   border-style: solid;
-  border-color: rgba(138, 180, 248, 0.55);
-  background: rgba(138, 180, 248, 0.1);
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
   font-weight: 600;
 }
 
@@ -825,8 +864,8 @@ select:focus-visible {
   font-size: 10px;
   line-height: 1.42;
   color: var(--tip-text);
-  background: rgba(138, 180, 248, 0.08);
-  border: 1px solid rgba(138, 180, 248, 0.24);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border-subtle);
   border-radius: 6px;
   padding: 5px 7px;
   margin-bottom: 7px;
@@ -859,7 +898,7 @@ select:focus-visible {
 .brief-mode-btn.is-active {
   color: var(--accent);
   background: var(--accent-bg);
-  border-color: rgba(138, 180, 248, 0.45);
+  border-color: var(--accent-border);
   font-weight: 600;
 }
 
@@ -883,26 +922,26 @@ select:focus-visible {
 }
 
 .tpl-cat-badge.is-video {
-  background: rgba(138, 180, 248, 0.1);
-  border-color: rgba(138, 180, 248, 0.28);
+  background: var(--accent-bg);
+  border-color: var(--accent-border-subtle);
   color: var(--badge-video-text);
 }
 
 .tpl-cat-badge.is-music {
-  background: rgba(52, 168, 83, 0.12);
-  border-color: rgba(52, 168, 83, 0.3);
+  background: var(--green-bg);
+  border-color: var(--green-border);
   color: var(--badge-music-text);
 }
 
 .tpl-cat-badge.is-image {
-  background: rgba(197, 138, 249, 0.12);
-  border-color: rgba(197, 138, 249, 0.3);
+  background: var(--purple-bg);
+  border-color: var(--purple-border);
   color: var(--badge-image-text);
 }
 
 .tpl-cat-badge.is-text {
-  background: rgba(251, 188, 4, 0.1);
-  border-color: rgba(251, 188, 4, 0.28);
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
   color: var(--badge-text-text);
 }
 
@@ -911,7 +950,6 @@ select:focus-visible {
   color: var(--accent);
   line-height: 1.35;
   margin-bottom: 4px;
-  opacity: 0.9;
 }
 
 .tpl-preview-body {
@@ -1095,9 +1133,9 @@ select:focus-visible {
   font-size: 9px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: rgba(138, 180, 248, 0.14);
+  background: var(--accent-bg);
   color: var(--accent);
-  border: 1px solid rgba(138, 180, 248, 0.35);
+  border: 1px solid var(--accent-border);
   flex-shrink: 0;
   font-weight: 600;
 }
@@ -1109,8 +1147,8 @@ select:focus-visible {
   font-size: 10px;
   line-height: 1.38;
   color: var(--warn-text);
-  background: rgba(251, 188, 4, 0.1);
-  border: 1px solid rgba(251, 188, 4, 0.28);
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
   border-radius: 6px;
   padding: 5px 6px;
   margin-bottom: 5px;
@@ -1131,21 +1169,21 @@ select:focus-visible {
 }
 
 .tpl-quality-badge.is-high {
-  background: rgba(52, 168, 83, 0.14);
+  background: var(--green-bg);
   color: var(--green);
-  border-color: rgba(52, 168, 83, 0.35);
+  border-color: var(--green-border);
 }
 
 .tpl-quality-badge.is-medium {
-  background: rgba(138, 180, 248, 0.12);
+  background: var(--accent-bg);
   color: var(--accent);
-  border-color: rgba(138, 180, 248, 0.3);
+  border-color: var(--accent-border-subtle);
 }
 
 .tpl-quality-badge.is-low {
-  background: rgba(251, 188, 4, 0.12);
+  background: var(--amber-bg);
   color: var(--warn-text);
-  border-color: rgba(251, 188, 4, 0.3);
+  border-color: var(--amber-border);
 }
 
 .brief-presets-bar {

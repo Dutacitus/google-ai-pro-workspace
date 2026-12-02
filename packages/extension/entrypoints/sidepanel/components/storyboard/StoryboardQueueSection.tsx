@@ -313,7 +313,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                 style={{
                   marginBottom: 7,
                   borderColor: item.done ? 'var(--green)' : undefined,
-                  opacity: item.done ? 0.65 : 1
+                  opacity: item.done ? 0.78 : 1
                 }}
               >
                 <div

@@ -13,13 +13,20 @@
   --green-bg: #1c2b22;
   --green-ink: #0d3b1e;
   --amber: #fbbc04;
-  --amber-bg: #332400;
+  --amber-bg: #2f2419;
+  --amber-ink: #211800;
   --red: #f28b82;
   --red-bg: #361c1a;
   --danger-ink: #410e0b;
   --text: #e3e3e3;
   --text-muted: #c4c7c5;
-  --text-dim: #8e918f;
+  --text-dim: #9aa0a6;
+  --disabled-bg: #242628;
+  --disabled-text: #9aa0a6;
+  --accent-border: rgba(168, 199, 250, 0.35);
+  --green-border: rgba(129, 201, 149, 0.35);
+  --amber-border: rgba(251, 188, 4, 0.38);
+  --red-border: rgba(242, 139, 130, 0.38);
   color-scheme: dark;
 }
 
@@ -34,17 +41,24 @@
   --accent: #1a56db;
   --accent-bg: #e8f0fe;
   --accent-ink: #ffffff;
-  --green: #18794e;
+  --green: #146c43;
   --green-bg: #e6f4ea;
   --green-ink: #ffffff;
-  --amber: #b45309;
+  --amber: #9a4a00;
   --amber-bg: #fef3c7;
+  --amber-ink: #ffffff;
   --red: #c5221f;
   --red-bg: #fce8e6;
   --danger-ink: #ffffff;
   --text: #1f2328;
-  --text-muted: #57606a;
-  --text-dim: #6e7781;
+  --text-muted: #424a53;
+  --text-dim: #57606a;
+  --disabled-bg: #e6ebf1;
+  --disabled-text: #57606a;
+  --accent-border: rgba(26, 86, 219, 0.35);
+  --green-border: rgba(20, 108, 67, 0.32);
+  --amber-border: rgba(154, 74, 0, 0.35);
+  --red-border: rgba(197, 34, 31, 0.35);
   color-scheme: light;
 }
 
@@ -60,17 +74,24 @@
     --accent: #1a56db;
     --accent-bg: #e8f0fe;
     --accent-ink: #ffffff;
-    --green: #18794e;
+    --green: #146c43;
     --green-bg: #e6f4ea;
     --green-ink: #ffffff;
-    --amber: #b45309;
+    --amber: #9a4a00;
     --amber-bg: #fef3c7;
+    --amber-ink: #ffffff;
     --red: #c5221f;
     --red-bg: #fce8e6;
     --danger-ink: #ffffff;
     --text: #1f2328;
-    --text-muted: #57606a;
-    --text-dim: #6e7781;
+    --text-muted: #424a53;
+    --text-dim: #57606a;
+    --disabled-bg: #e6ebf1;
+    --disabled-text: #57606a;
+    --accent-border: rgba(26, 86, 219, 0.35);
+    --green-border: rgba(20, 108, 67, 0.32);
+    --amber-border: rgba(154, 74, 0, 0.35);
+    --red-border: rgba(197, 34, 31, 0.35);
     color-scheme: light;
   }
 }
@@ -129,6 +150,7 @@ input:focus-visible {
 }
 
 .dl-root {
+  background: var(--bg);
   padding: 16px;
   min-height: 100vh;
   display: flex;
@@ -169,18 +191,18 @@ input:focus-visible {
 .dl-badge-ok {
   background: var(--green-bg);
   color: var(--green);
-  border: 1px solid rgba(129, 201, 149, 0.28);
+  border: 1px solid var(--green-border);
 }
 
 .dl-badge-warn {
-  background: rgba(251, 188, 4, 0.14);
+  background: var(--amber-bg);
   color: var(--amber);
-  border: 1px solid rgba(251, 188, 4, 0.35);
+  border: 1px solid var(--amber-border);
   cursor: pointer;
 }
 
 .dl-badge-warn:hover {
-  background: rgba(251, 188, 4, 0.24);
+  border-color: var(--amber);
 }
 
 .dl-btn {
@@ -238,7 +260,7 @@ input:focus-visible {
 
 .dl-btn-warn {
   background: var(--amber);
-  color: var(--amber-bg);
+  color: var(--amber-ink);
   border-color: transparent;
   font-weight: 600;
 }
@@ -246,7 +268,7 @@ input:focus-visible {
 .dl-btn-danger {
   background: transparent;
   color: var(--red);
-  border-color: rgba(242, 139, 130, 0.35);
+  border-color: var(--red-border);
 }
 
 .dl-btn-danger:hover {
@@ -259,6 +281,14 @@ input:focus-visible {
   color: var(--danger-ink);
   border-color: transparent;
   font-weight: 600;
+}
+
+.dl-btn:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  border-color: var(--border);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .dl-btn-sm {
@@ -279,6 +309,11 @@ input:focus-visible {
   transition: border-color 0.14s ease;
 }
 
+.dl-input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
 .dl-input:hover {
   border-color: var(--border-hover);
 }
@@ -293,7 +328,7 @@ input:focus-visible {
 }
 
 .dl-card.is-running {
-  border-color: rgba(129, 201, 149, 0.55);
+  border-color: var(--green-border);
 }
 
 .dl-status-bar {
@@ -345,18 +380,18 @@ input:focus-visible {
 
 .dl-tool-pill:hover {
   background: var(--accent-bg);
-  border-color: rgba(168, 199, 250, 0.45);
+  border-color: var(--accent-border);
   color: var(--accent);
 }
 
 .dl-tool-pill.is-all {
   color: var(--green);
-  border-color: rgba(129, 201, 149, 0.35);
+  border-color: var(--green-border);
 }
 
 .dl-health-card {
-  background: rgba(251, 188, 4, 0.08);
-  border: 1px solid rgba(251, 188, 4, 0.38);
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
   border-radius: 10px;
   padding: 10px 12px;
   margin-bottom: 10px;

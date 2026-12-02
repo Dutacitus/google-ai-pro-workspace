@@ -740,8 +740,8 @@ export default function App() {
                     marginTop: 9,
                     padding: '9px 10px',
                     borderRadius: 7,
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.32)'
+                    background: 'var(--red-bg)',
+                    border: '1px solid var(--red-border)'
                   }}
                 >
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--red)', marginBottom: 4 }}>
