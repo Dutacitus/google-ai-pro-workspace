@@ -3,6 +3,7 @@ import {
   DEFAULT_QUICK_PRESET_TOOLS,
   PageCompatibilityReport,
   StorageStatus,
+  ThemeMode,
   ToolConfig,
   ToolId
 } from '@workspace/shared';
@@ -20,6 +21,7 @@ interface SettingsTabProps {
   autoOrganizeDownloads: boolean;
   autoSubmitOnDispatch: boolean;
   floatingDockEnabled: boolean;
+  themeMode?: ThemeMode;
   remoteUrl: string;
   storageStatus: StorageStatus | null;
   isWorking: boolean;
@@ -27,6 +29,7 @@ interface SettingsTabProps {
   onAutoOrganizeChange: (value: boolean) => void;
   onAutoSubmitChange: (value: boolean) => void;
   onFloatingDockChange: (value: boolean) => void;
+  onThemeModeChange?: (mode: ThemeMode) => void;
   onToggleToolVisibility: (toolId: ToolId) => void;
   onMoveTool: (toolId: ToolId, direction: -1 | 1) => void;
   onAddCustomTool: (
@@ -56,6 +59,7 @@ export function SettingsTab({
   autoOrganizeDownloads,
   autoSubmitOnDispatch,
   floatingDockEnabled,
+  themeMode = 'system',
   remoteUrl,
   storageStatus,
   isWorking,
@@ -63,6 +67,7 @@ export function SettingsTab({
   onAutoOrganizeChange,
   onAutoSubmitChange,
   onFloatingDockChange,
+  onThemeModeChange,
   onToggleToolVisibility,
   onMoveTool,
   onAddCustomTool,
@@ -241,9 +246,49 @@ export function SettingsTab({
         </div>
         <div style={{ color: 'var(--text-dim)', lineHeight: 1.5, fontSize: 11 }}>
           {shortcutPrefix}+1 Gemini · {shortcutPrefix}+2 NotebookLM · {shortcutPrefix}+3 Flow ·{' '}
-          {shortcutPrefix}+4 Flow Music（可在快捷键设置中为「Colab / 全开」额外绑定快捷键）。
+          {shortcutPrefix}+4 Flow Music；面板内支持 {isMac ? '⌘K' : 'Ctrl+K'} 搜模板、
+          {isMac ? '⌘↵' : 'Ctrl+Enter'} 派发草稿。
         </div>
       </div>
+
+      {/* 1.5 外观主题 */}
+      {onThemeModeChange && (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 11 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 6
+            }}
+          >
+            <span style={{ color: 'var(--accent)', fontWeight: 600 }}>外观主题</span>
+            <div className="theme-segment" role="radiogroup" aria-label="界面主题">
+              {(
+                [
+                  { value: 'system', label: '跟随系统' },
+                  { value: 'dark', label: '暗色' },
+                  { value: 'light', label: '浅色' }
+                ] as Array<{ value: ThemeMode; label: string }>
+              ).map((opt) => {
+                const active = themeMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`theme-seg-btn${active ? ' is-active' : ''}`}
+                    onClick={() => onThemeModeChange(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 2. Google 云盘自动同步 */}
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 11 }}>

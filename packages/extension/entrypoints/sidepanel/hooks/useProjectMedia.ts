@@ -2,18 +2,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionResult,
   ComposeImageVideoPayload,
+  ComposeProgressEvent,
   ComposeVideoPayload,
   ExtensionMessage,
   hideProjectMedia,
   MediaSyncEvent,
   NativeActionResult,
   partitionVisibleProjectMedia,
+  ProcessAudioPayload,
   ProjectMediaEntry,
+  ReadMediaChunkResult,
   RecentDownloadCandidate,
   restoreProjectMedia,
   sanitizeHiddenMediaByProject,
   ToolId
 } from '@workspace/shared';
+
+export interface AudioPreviewState {
+  project: string;
+  filename: string;
+  url: string;
+  mimeType: string;
+  loading: boolean;
+}
 
 interface UseProjectMediaOptions {
   currentProject: string;
@@ -50,10 +61,34 @@ export function useProjectMedia({
     sizeBytes: number;
   } | null>(null);
   const [isComposing, setIsComposing] = useState(false);
+  const [composeProgress, setComposeProgress] = useState<ComposeProgressEvent | null>(null);
+  const [audioPreview, setAudioPreview] = useState<AudioPreviewState | null>(null);
+  const [isProcessingAudio, setIsProcessingAudio] = useState(false);
 
   const mediaReqSeqRef = useRef(0);
   const hiddenMediaByProjectRef = useRef(hiddenMediaByProject);
   hiddenMediaByProjectRef.current = hiddenMediaByProject;
+  const audioPreviewRef = useRef<AudioPreviewState | null>(null);
+  audioPreviewRef.current = audioPreview;
+  const audioUrlRef = useRef<string | null>(null);
+  const audioLoadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const revokeActiveAudioUrl = useCallback(() => {
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      audioLoadSeqRef.current += 1;
+      revokeActiveAudioUrl();
+    };
+  }, [revokeActiveAudioUrl]);
 
   const refreshProjectMedia = useCallback(
     async (projectName: string) => {
@@ -90,15 +125,28 @@ export function useProjectMedia({
   }, []);
 
   useEffect(() => {
+    audioLoadSeqRef.current += 1;
+    revokeActiveAudioUrl();
+    setAudioPreview(null);
     void refreshProjectMedia(currentProject);
-  }, [currentProject, refreshProjectMedia]);
+  }, [currentProject, refreshProjectMedia, revokeActiveAudioUrl]);
 
   useEffect(() => {
+    chrome.storage.local.get('composeProgress', (res) => {
+      const ev = res.composeProgress as ComposeProgressEvent | undefined;
+      if (ev && ev.active && Date.now() - ev.updatedAt < 120_000) {
+        setComposeProgress(ev);
+      }
+    });
+
     const onStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName?: string
     ) => {
       if (areaName && areaName !== 'local') return;
+      if (changes.composeProgress) {
+        setComposeProgress((changes.composeProgress.newValue as ComposeProgressEvent | null) ?? null);
+      }
       if (changes.mediaUpdatedAt) {
         void refreshProjectMedia(currentProjectRef.current);
       }
@@ -177,6 +225,7 @@ export function useProjectMedia({
         NativeActionResult<{ filename: string; path: string; sizeBytes: number; project: string }>
       >(msg, 620_000);
       setIsComposing(false);
+      setComposeProgress(null);
       if (!res.ok) {
         showToast(res.message, true);
         return;
@@ -215,7 +264,7 @@ export function useProjectMedia({
   const handleComposeVideo = useCallback(
     async (payload: ComposeVideoPayload) => {
       await runComposePipeline(
-        { type: 'NATIVE_COMPOSE_VIDEO', payload },
+        { type: 'NATIVE_COMPOSE_VIDEO', payload: { ...payload, streamProgress: true } },
         payload.project,
         '正在用本机 FFmpeg 合成视频，请稍候...'
       );
@@ -226,12 +275,101 @@ export function useProjectMedia({
   const handleComposeImageVideo = useCallback(
     async (payload: ComposeImageVideoPayload) => {
       await runComposePipeline(
-        { type: 'NATIVE_COMPOSE_IMAGE_VIDEO', payload },
+        { type: 'NATIVE_COMPOSE_IMAGE_VIDEO', payload: { ...payload, streamProgress: true } },
         payload.project,
         '正在将图片与配音/配乐合成为视频，请稍候...'
       );
     },
     [runComposePipeline]
+  );
+
+  const handleCancelCompose = useCallback(async () => {
+    const res = await sendExtMessage({ type: 'NATIVE_CANCEL_COMPOSE' });
+    showToast(res.message, !res.ok);
+  }, [sendExtMessage, showToast]);
+
+  const handleCloseAudioPreview = useCallback(() => {
+    audioLoadSeqRef.current += 1;
+    revokeActiveAudioUrl();
+    setAudioPreview(null);
+  }, [revokeActiveAudioUrl]);
+
+  const handleLoadAudioPreview = useCallback(
+    async (project: string, filename: string) => {
+      const current = audioPreviewRef.current;
+      if (
+        current &&
+        !current.loading &&
+        current.project === project &&
+        current.filename === filename
+      ) {
+        handleCloseAudioPreview();
+        return;
+      }
+
+      const seq = ++audioLoadSeqRef.current;
+      revokeActiveAudioUrl();
+      setAudioPreview({ project, filename, url: '', mimeType: '', loading: true });
+
+      const chunks: BlobPart[] = [];
+      let offsetBytes = 0;
+      let mimeType = 'audio/mpeg';
+      const maxChunks = 64;
+
+      for (let i = 0; i < maxChunks; i++) {
+        const res = await sendExtMessage<NativeActionResult<ReadMediaChunkResult>>({
+          type: 'NATIVE_READ_MEDIA_CHUNK',
+          payload: { project, filename, offsetBytes }
+        });
+        if (!mountedRef.current || seq !== audioLoadSeqRef.current) return;
+        if (!res.ok || !res.data) {
+          setAudioPreview(null);
+          showToast(res.message || '加载音频预览失败', true);
+          return;
+        }
+        mimeType = res.data.mimeType || mimeType;
+        if (res.data.base64) {
+          const binary = atob(res.data.base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let j = 0; j < binary.length; j++) {
+            bytes[j] = binary.charCodeAt(j);
+          }
+          chunks.push(bytes.buffer);
+        }
+        offsetBytes = res.data.offsetBytes + res.data.chunkLength;
+        if (res.data.done || res.data.chunkLength === 0) break;
+      }
+
+      if (!mountedRef.current || seq !== audioLoadSeqRef.current) return;
+      const blob = new Blob(chunks, { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      revokeActiveAudioUrl();
+      audioUrlRef.current = url;
+      setAudioPreview({ project, filename, url, mimeType, loading: false });
+    },
+    [handleCloseAudioPreview, revokeActiveAudioUrl, sendExtMessage, showToast]
+  );
+
+  const handleProcessAudio = useCallback(
+    async (payload: ProcessAudioPayload) => {
+      if (isProcessingAudio) return;
+      setIsProcessingAudio(true);
+      showToast('正在裁剪/淡入淡出处理音频...');
+      const res = await sendExtMessage<
+        NativeActionResult<{ filename: string; sizeBytes: number; project: string }>
+      >({ type: 'NATIVE_PROCESS_AUDIO', payload }, 120_000);
+      if (!mountedRef.current) return;
+      setIsProcessingAudio(false);
+      if (!res.ok) {
+        showToast(res.message, true);
+        return;
+      }
+      void refreshProjectMedia(payload.project);
+      void refreshArchivesQuietly();
+      const kb = Math.max(1, Math.round((res.data?.sizeBytes ?? 0) / 1024));
+      showToast(`${res.message}（${kb} KB）`, false);
+    },
+    [isProcessingAudio, refreshArchivesQuietly, refreshProjectMedia, sendExtMessage, showToast]
   );
 
   const handleOpenVoiceoverTool = useCallback(async () => {
@@ -348,12 +486,19 @@ export function useProjectMedia({
     recentDownloads,
     lastComposedOutput,
     isComposing,
+    composeProgress,
+    audioPreview,
+    isProcessingAudio,
     refreshProjectMedia,
     hydrateHiddenMedia,
     applyRestoredHiddenMedia,
     resetRecentDownloads,
     handleComposeVideo,
     handleComposeImageVideo,
+    handleCancelCompose,
+    handleLoadAudioPreview,
+    handleCloseAudioPreview,
+    handleProcessAudio,
     handleOpenVoiceoverTool,
     handleOpenArchiveFile,
     handleRevealArchiveFile,

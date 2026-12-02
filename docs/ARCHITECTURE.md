@@ -23,42 +23,48 @@
 ```text
 +-----------------------------------------------------------------------+
 |  Layer 4: 桌面启动器与原生桥接层 (packages/desktop-launcher)           |
-|  - src-tauri/: 多账号 Chrome Profile 隔离管理、自动放行下载、托盘直达   |
-|  - native-host/src/: 模块化二进制宿主                                  |
-|    * protocol.rs (4字节长度头 JSON 协议与请求/响应契约)                 |
-|    * util.rs (原子写盘、超时子进程清理、路径穿越净化、OS 壳调用)        |
+|  - src-tauri/src/: 模块化 Rust 启动器 (tauri.conf.json 配置显式严格 CSP)|
+|    * models / storage / process / chrome_prefs / native_sync / tray   |
+|    * commands: 全量 get_dashboard_state 与轻量 get_runtime_status (8s) |
+|  - native-host/src/: 模块化持久连接二进制宿主                          |
+|    * protocol.rs (4字节长度头 JSON 协议，支持长连接流式进度的分帧输出)|
+|    * util.rs (原子写盘、base64 分块编码、路径穿越净化、OS 壳调用)      |
 |    * archive.rs (文本归档 CRUD、云盘开关、Colab Notebook 生成)          |
-|    * media.rs (媒体探测缓存 media-meta-cache.json、下载目录增量扫描)   |
-|    * compose.rs (FFmpeg 多视频 xfade / 图文混剪 / 双轨 amix / SRT 烧录) |
+|    * media.rs (媒体探测缓存、下载扫描、READ_MEDIA_CHUNK 分块试听读取)   |
+|    * compose.rs (FFmpeg `-progress pipe:1` 流式进度、CANCEL_COMPOSE 强杀 |
+|      清理、多视频 xfade / 图文混剪 / 双轨 amix / PROCESS_AUDIO 裁剪淡出)|
 |    * quota.rs (父进程链工作区探测与并发安全额度快照持久化)              |
 +-----------------------------------+-----------------------------------+
-                                    | Native Messaging (stdio)
+                                    | Native Messaging (stdio / Port)
                                     v
 +-----------------------------------------------------------------------+
 |  Layer 3: Chrome MV3 扩展与 Side Panel (packages/extension)           |
-|  - background.ts: 标签页池复用、派发前就绪预检、下载追踪持久化、热更新  |
+|  - background/: 模块化 Service Worker 网关                             |
+|    * quota-sync.ts (chrome.storage.session + alarms 挂起补偿同步)      |
+|    * native-bridge.ts (startStreamingCompose 长连接流式转发与取消控制) |
+|    * download-tracker.ts / prompt-dispatcher.ts / context-menus.ts    |
 |  - sidepanel/hooks/: 领域状态解耦与多窗口 storage.onChanged 同步       |
 |    * useTemplateBriefs.ts (按项目简报、300ms防抖+失焦落盘、方案预设)   |
-|    * useStoryboard.ts (分镜队列持久化和连续性精修/桥接镜)               |
-|    * useProjectMedia.ts (素材列表、非破坏式移出/恢复、FFmpeg 调用管道)  |
-|  - sidepanel/components/: WorkspaceTab / StoryboardTemplatesTab /     |
-|    ArchivesTab / SettingsTab + ErrorBoundary                          |
+|    * useStoryboard.ts (分镜队列持久化和 queueTargetTool 目标记忆)      |
+|    * useProjectMedia.ts (流式合成进度、取消、Blob 音频试听、裁剪导出)  |
+|  - sidepanel/: App.tsx (React.lazy 路由分包 + 暗/浅/系统主题 + ⌘K/⌘↵)  |
+|    * components/storyboard/* & components/archives/* 模块化子组件      |
 +-----------------------------------+-----------------------------------+
                                     | Chrome Extension Messaging
                                     v
 +-----------------------------------------------------------------------+
 |  Layer 2: 网页适配与悬浮胶囊层 (packages/extension/adapters)          |
 |  - BaseToolAdapter + dom-input.ts: 零重排 DOM 提取与兼容性报告诊断    |
+|  - spa-location-watcher.ts: 优先零轮询 Navigation API (navigatesuccess)|
 |  - floating-dock.ts: 闭式 Shadow DOM (data-gaw-ui) 右侧悬浮快切胶囊   |
 +-----------------------------------+-----------------------------------+
                                     | Shared Contracts & Hot-Update Rules
                                     v
 +-----------------------------------------------------------------------+
 |  Layer 1: 共享协议、模板渲染与质量评估层 (packages/shared)              |
-|  - Strict ToolId 联合类型 (BuiltinToolId | `custom-${string}` | ...)  |
-|  - 39 套四领域内置双语模板（视频/音乐/图片/文案资料）、renderTemplate  |
-|  - evaluatePromptQuality() 实时评分与 classifyNonCreationPageHint()   |
-|  - sanitizeImportedBackup() (v1/v2 兼容迁移) 与独立模板包合并          |
+|  - tools-utils.ts / media-utils.ts / template-engine.ts /             |
+|    backup-sanitizer.ts + 统一入口 barrel utils.ts                      |
+|  - Strict ToolId、39 套四领域模板、inferQueueTargetTool、themeMode 校验|
 +-----------------------------------------------------------------------+
 ```
 
@@ -100,5 +106,6 @@
 4. **Native Messaging 安全加固与原子操作**
    - 全流程强制通过 `sanitize_filename()`、`validate_existing_filename()` 与 `check_canonical_under()` 阻断 `../` 路径穿越与符号链接逃逸；stdio 收发严格限制 10MB 输入 / 1MB 输出；文件写盘及 FFmpeg 合成均先写入唯一临时文件再 `rename`，配合超时强杀隔离与 1MB 滚动诊断日志。
    - 媒体列表删除默认采用非破坏式清单移出（`hiddenMediaByProject`），保留原始素材文件不被误删，可随时撤销恢复。
-5. **可复现构建与持续集成**
-   - `packages/extension/wxt.config.ts` 默认在 `version_name` 追加本地构建时间戳以便核对热更新覆盖是否成功；在 CI 或设置 `REPRODUCIBLE_BUILD=1` 时省略动态时间戳以生成确定性 Manifest（仅保留 `"version": "3.0.0"`），也可通过 `BUILD_VERSION_STAMP` 指定固定标签。
+5. **可复现构建、严格 CSP 与跨平台持续集成**
+   - `packages/extension/wxt.config.ts` 默认在 `version_name` 追加本地构建时间戳以便核对热更新覆盖是否成功；在 CI 或设置 `REPRODUCIBLE_BUILD=1` 时省略动态时间戳以生成确定性 Manifest（仅保留 `"version": "3.0.0"`），并由 `pnpm smoke:ext`（`scripts/smoke-check-extension.mjs`）校验 Manifest 权限、图标与 `React.lazy` 分片产物。
+   - `packages/desktop-launcher/src-tauri/tauri.conf.json` 显式启用严格 CSP（`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`），`.github/workflows/ci.yml` 在 Linux / macOS / Windows 三平台矩阵运行 `clippy -D warnings` 与 `cargo test`，`release.yml` 在 tag 推送时自动输出确定性扩展包与桌面端 Draft Release。

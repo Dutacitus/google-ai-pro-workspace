@@ -1,0 +1,51 @@
+{
+  "format": "gaw-templates",
+  "version": 1,
+  "exportedAt": "2026-12-02T00:00:00.000Z",
+  "templates": [
+    {
+      "id": "custom-pack-neon-shortfilm",
+      "name": "霓虹雨夜商业短片分镜",
+      "description": "适合品牌广告 / 剧情向 5 镜连贯脚本，自动生成可拆入队列的中文分镜提示",
+      "mediaType": "video",
+      "category": "storyboard",
+      "outputLang": "zh",
+      "targetToolId": "gemini",
+      "tags": ["短片", "广告", "赛博", "分镜"],
+      "content": "请围绕「{{主题}}」设计电影感连贯分镜{{#镜头数}}（共 {{镜头数}} 个镜头）{{/镜头数}}。\n整体风格：{{风格}}{{#主体}}；固定主角：{{主体}}{{/主体}}{{#场景}}；场景光影：{{场景}}{{/场景}}{{#画幅}}；画幅：{{画幅}}{{/画幅}}。\n每个镜头单独占一行（编号 1. 2. ...），包含景别、运镜动作与光线衔接描述，避免出现：{{避坑}}。"
+    },
+    {
+      "id": "custom-pack-lofi-study-bgm",
+      "name": "Lo-Fi Study Beats (EN)",
+      "description": "适合学习/播客/Vlog 背景垫乐，纯英文提示词直发 Flow Music",
+      "mediaType": "music",
+      "category": "music-direct",
+      "outputLang": "en",
+      "targetToolId": "flowmusic",
+      "tags": ["lofi", "chill", "study", "bgm"],
+      "content": "Warm dusty Lo-Fi hip-hop instrumental about {{主题}}, style of {{风格}}, mellow Rhodes electric piano chords, soft vinyl crackle, 78 BPM laid-back boom-bap groove{{#情绪}}, {{情绪}} atmosphere{{/情绪}}{{#避坑}}, avoid {{避坑}}{{/避坑}}."
+    },
+    {
+      "id": "custom-pack-product-hero-keyframe",
+      "name": "Studio Hero Product Keyframe (EN)",
+      "description": "高质感工业产品主视觉关键帧，适合直发 Flow / Whisk 生图再转图生视频",
+      "mediaType": "image",
+      "category": "image",
+      "outputLang": "en",
+      "targetToolId": "flow",
+      "tags": ["product", "studio", "keyframe"],
+      "content": "Commercial studio keyframe photograph of {{主题}}, aesthetic of {{风格}}{{#主体}}, subject details: {{主体}}{{/主体}}{{#场景}}, lighting and backdrop: {{场景}}{{/场景}}{{#画幅}}, aspect ratio {{画幅}}{{/画幅}}, crisp micro-contrast, 85mm macro lens, volumetric rim light{{#避坑}}, exclude {{避坑}}{{/避坑}}."
+    },
+    {
+      "id": "custom-pack-podcast-intro-hook",
+      "name": "30秒高留存口播开场白",
+      "description": "提炼核心冲突与悬念，输出可直接送入 AI Studio 免费配音的口播稿",
+      "mediaType": "text",
+      "category": "audio",
+      "outputLang": "zh",
+      "targetToolId": "gemini",
+      "tags": ["口播", "配音", "开场", "Hook"],
+      "content": "请为主题「{{主题}}」撰写一段约 120 字的高留存中文口播开场白。\n语气风格：{{风格}}{{#情绪}}，情绪基调：{{情绪}}{{/情绪}}。\n要求前两句制造反差悬念、语句短促有呼吸停顿标记，便于直接朗读配音。"
+    }
+  ]
+}

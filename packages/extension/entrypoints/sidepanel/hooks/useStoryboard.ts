@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildBridgeShotPrompt,
   buildContinuityPolishPrompt,
+  inferQueueTargetTool,
+  QueueTargetTool,
   splitStoryboardPrompts,
   StoryboardItem,
   TemplateBrief,
@@ -38,6 +40,31 @@ export function useStoryboard({
   const storyboardByProjectRef = useRef(storyboardByProject);
   storyboardByProjectRef.current = storyboardByProject;
 
+  const [queueTargetByProject, setQueueTargetByProject] = useState<
+    Record<string, QueueTargetTool>
+  >({});
+  const queueTargetByProjectRef = useRef(queueTargetByProject);
+  queueTargetByProjectRef.current = queueTargetByProject;
+  const [queueTargetTool, setQueueTargetToolState] = useState<QueueTargetTool>('flow');
+
+  const persistQueueTargetForProject = useCallback(
+    (projectName: string, target: QueueTargetTool) => {
+      const nextMap = { ...queueTargetByProjectRef.current, [projectName]: target };
+      queueTargetByProjectRef.current = nextMap;
+      setQueueTargetByProject(nextMap);
+      setQueueTargetToolState(target);
+      chrome.storage.local.set({ queueTargetByProject: nextMap });
+    },
+    []
+  );
+
+  const setQueueTargetTool = useCallback(
+    (target: QueueTargetTool) => {
+      persistQueueTargetForProject(currentProjectRef.current, target);
+    },
+    [currentProjectRef, persistQueueTargetForProject]
+  );
+
   const persistStoryboardForProject = useCallback(
     (projectName: string, nextItems: StoryboardItem[]) => {
       const nextMap = { ...storyboardByProjectRef.current, [projectName]: nextItems };
@@ -56,7 +83,8 @@ export function useStoryboard({
     (
       storedMapRaw: Record<string, StoryboardItem[]> | undefined,
       legacyItems: StoryboardItem[] | undefined,
-      resolvedProject: string
+      resolvedProject: string,
+      storedTargetMapRaw?: Record<string, QueueTargetTool>
     ) => {
       const storedMap = storedMapRaw ?? {};
       const nextMap: Record<string, StoryboardItem[]> = { ...storedMap };
@@ -66,7 +94,24 @@ export function useStoryboard({
       }
       storyboardByProjectRef.current = nextMap;
       setStoryboardByProject(nextMap);
-      setStoryboardItems(nextMap[resolvedProject] ?? []);
+      const currentItems = nextMap[resolvedProject] ?? [];
+      setStoryboardItems(currentItems);
+
+      const cleanTargetMap: Record<string, QueueTargetTool> = {};
+      if (storedTargetMapRaw && typeof storedTargetMapRaw === 'object') {
+        for (const [k, v] of Object.entries(storedTargetMapRaw)) {
+          if (v === 'flow' || v === 'flowmusic') cleanTargetMap[k] = v;
+        }
+      }
+      queueTargetByProjectRef.current = cleanTargetMap;
+      setQueueTargetByProject(cleanTargetMap);
+      const storedTarget = cleanTargetMap[resolvedProject];
+      setQueueTargetToolState(
+        storedTarget ??
+          (currentItems.length > 0
+            ? inferQueueTargetTool(currentItems.map((item) => item.text))
+            : 'flow')
+      );
     },
     []
   );
@@ -75,6 +120,11 @@ export function useStoryboard({
     const nextList = storyboardByProjectRef.current[projectName] ?? [];
     setStoryboardItems(nextList);
     chrome.storage.local.set({ storyboardItems: nextList });
+    const storedTarget = queueTargetByProjectRef.current[projectName];
+    setQueueTargetToolState(
+      storedTarget ??
+        (nextList.length > 0 ? inferQueueTargetTool(nextList.map((item) => item.text)) : 'flow')
+    );
   }, []);
 
   const markStoryboardDone = useCallback(
@@ -94,6 +144,18 @@ export function useStoryboard({
       areaName?: string
     ) => {
       if (areaName && areaName !== 'local') return;
+      if (changes.queueTargetByProject?.newValue) {
+        const rawTargets = changes.queueTargetByProject.newValue as Record<
+          string,
+          QueueTargetTool
+        >;
+        queueTargetByProjectRef.current = rawTargets;
+        setQueueTargetByProject(rawTargets);
+        const curTarget = rawTargets[currentProjectRef.current];
+        if (curTarget === 'flow' || curTarget === 'flowmusic') {
+          setQueueTargetToolState(curTarget);
+        }
+      }
       if (changes.storyboardByProject?.newValue) {
         const nextMap = changes.storyboardByProject.newValue as Record<
           string,
@@ -133,6 +195,9 @@ export function useStoryboard({
       const currentList = storyboardByProjectRef.current[proj] ?? [];
       const next = mode === 'append' ? [...currentList, ...newItems] : newItems;
       persistStoryboardForProject(proj, next);
+      if (mode === 'replace' || currentList.length === 0) {
+        persistQueueTargetForProject(proj, inferQueueTargetTool(parts));
+      }
       if (switchToStoryboardTab) {
         setActiveTab('storyboard');
       }
@@ -142,7 +207,14 @@ export function useStoryboard({
           : `已拆分为 ${newItems.length} 条分镜`
       );
     },
-    [draft, currentProjectRef, persistStoryboardForProject, setActiveTab, showToast]
+    [
+      draft,
+      currentProjectRef,
+      persistStoryboardForProject,
+      persistQueueTargetForProject,
+      setActiveTab,
+      showToast
+    ]
   );
 
   const handleToggleStoryboardDone = useCallback(
@@ -248,6 +320,8 @@ export function useStoryboard({
   return {
     storyboardItems,
     storyboardByProject,
+    queueTargetTool,
+    setQueueTargetTool,
     hydrateStoryboard,
     persistStoryboardForProject,
     syncStoryboardForProjectSwitch,

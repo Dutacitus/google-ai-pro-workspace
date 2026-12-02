@@ -5,6 +5,8 @@ use std::time::Duration;
 pub(crate) const MAX_MSG_LEN: usize = 10 * 1024 * 1024; // 10MB 输入安全上限
 pub(crate) const MAX_RESPONSE_LEN: usize = 1024 * 1024; // Chrome Native Messaging 输出 1MB 上限
 pub(crate) const MAX_READ_PREVIEW_BYTES: u64 = 512 * 1024; // 单次预览读取上限 512KB
+pub(crate) const MAX_MEDIA_CHUNK_BYTES: usize = 512 * 1024; // 单片音频传输上限 512KB (Base64 后 < 700KB)
+pub(crate) const MAX_AUDIO_PREVIEW_BYTES: u64 = 25 * 1024 * 1024; // 音频内联试听上限 25MB
 pub(crate) const FFPROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600);
 pub(crate) const MAX_STDOUT_BYTES: usize = 2 * 1024 * 1024;
@@ -110,6 +112,8 @@ pub(crate) struct ComposeVideoPayload {
     pub(crate) aspect_ratio: Option<String>,
     #[serde(default)]
     pub(crate) subtitle_text: Option<String>,
+    #[serde(default)]
+    pub(crate) stream_progress: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +137,37 @@ pub(crate) struct ComposeImageVideoPayload {
     pub(crate) aspect_ratio: Option<String>,
     #[serde(default)]
     pub(crate) subtitle_text: Option<String>,
+    #[serde(default)]
+    pub(crate) stream_progress: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadMediaChunkPayload {
+    #[serde(default)]
+    pub(crate) project: Option<String>,
+    pub(crate) filename: String,
+    #[serde(default)]
+    pub(crate) offset_bytes: Option<u64>,
+    #[serde(default)]
+    pub(crate) chunk_bytes: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProcessAudioPayload {
+    pub(crate) project: String,
+    pub(crate) filename: String,
+    #[serde(default)]
+    pub(crate) start_sec: Option<f64>,
+    #[serde(default)]
+    pub(crate) end_sec: Option<f64>,
+    #[serde(default)]
+    pub(crate) fade_in_sec: Option<f64>,
+    #[serde(default)]
+    pub(crate) fade_out_sec: Option<f64>,
+    #[serde(default)]
+    pub(crate) format: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

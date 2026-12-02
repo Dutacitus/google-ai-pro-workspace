@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionResult,
   applyCustomTools,
@@ -11,6 +11,7 @@ import {
   mergeToolConfigs,
   NativeActionResult,
   PageCompatibilityReport,
+  QueueTargetTool,
   QuotaState,
   QuotaSyncStatus,
   RecentPromptEntry,
@@ -19,17 +20,40 @@ import {
   splitStoryboardPrompts,
   StorageStatus,
   StoryboardItem,
+  ThemeMode,
   ToolConfig,
   ToolId,
   UsageStats
 } from '@workspace/shared';
-import { ArchivesTab } from './components/ArchivesTab';
-import { SettingsTab } from './components/SettingsTab';
-import { StoryboardTemplatesTab } from './components/StoryboardTemplatesTab';
 import { WorkspaceTab } from './components/WorkspaceTab';
 import { useProjectMedia } from './hooks/useProjectMedia';
 import { useStoryboard } from './hooks/useStoryboard';
 import { useTemplateBriefs } from './hooks/useTemplateBriefs';
+
+const LazyStoryboardTemplatesTab = lazy(() =>
+  import('./components/StoryboardTemplatesTab').then((m) => ({
+    default: m.StoryboardTemplatesTab
+  }))
+);
+const LazyArchivesTab = lazy(() =>
+  import('./components/ArchivesTab').then((m) => ({
+    default: m.ArchivesTab
+  }))
+);
+const LazySettingsTab = lazy(() =>
+  import('./components/SettingsTab').then((m) => ({
+    default: m.SettingsTab
+  }))
+);
+
+const TAB_SUSPENSE_FALLBACK = (
+  <div
+    className="sp-card"
+    style={{ fontSize: 11, color: 'var(--text-dim)', textAlign: 'center', padding: 16 }}
+  >
+    正在加载视图...
+  </div>
+);
 
 type TabKey = 'workspace' | 'storyboard' | 'archives' | 'settings';
 type ChromeInternalUrl =
@@ -76,6 +100,8 @@ export default function App() {
   const [autoOrganizeDownloads, setAutoOrganizeDownloads] = useState(true);
   const [autoSubmitOnDispatch, setAutoSubmitOnDispatch] = useState(false);
   const [floatingDockEnabled, setFloatingDockEnabled] = useState(true);
+  const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+  const [focusSearchToken, setFocusSearchToken] = useState(0);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
 
@@ -151,6 +177,26 @@ export default function App() {
     } catch {
       // 忽略退出期间存储写入失败
     }
+  }, []);
+
+  useEffect(() => {
+    if (themeMode === 'system') {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = themeMode;
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveTab('storyboard');
+        setFocusSearchToken((prev) => prev + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -368,6 +414,7 @@ export default function App() {
         'currentProject',
         'storyboardItems',
         'storyboardByProject',
+        'queueTargetByProject',
         'hiddenMediaByProject',
         'promptTemplates',
         'templateTopic',
@@ -380,6 +427,7 @@ export default function App() {
         'autoOrganizeDownloads',
         'autoSubmitOnDispatch',
         'floatingDockEnabled',
+        'themeMode',
         'remoteRulesUrl',
         'pendingSidepanelTab'
       ],
@@ -410,7 +458,8 @@ export default function App() {
         hydrateStoryboardRef.current(
           res.storyboardByProject as Record<string, StoryboardItem[]> | undefined,
           res.storyboardItems as StoryboardItem[] | undefined,
-          resolvedProject
+          resolvedProject,
+          res.queueTargetByProject as Record<string, QueueTargetTool> | undefined
         );
         hydrateHiddenMediaRef.current(res.hiddenMediaByProject);
         hydrateTemplatesRef.current(res as Record<string, unknown>, resolvedProject);
@@ -426,6 +475,13 @@ export default function App() {
         }
         if (typeof res.floatingDockEnabled === 'boolean') {
           setFloatingDockEnabled(res.floatingDockEnabled);
+        }
+        if (
+          res.themeMode === 'system' ||
+          res.themeMode === 'dark' ||
+          res.themeMode === 'light'
+        ) {
+          setThemeMode(res.themeMode);
         }
         if (typeof res.remoteRulesUrl === 'string') setRemoteUrl(res.remoteRulesUrl);
         if (
@@ -510,6 +566,13 @@ export default function App() {
       }
       if (typeof changes.floatingDockEnabled?.newValue === 'boolean') {
         setFloatingDockEnabled(changes.floatingDockEnabled.newValue);
+      }
+      if (
+        changes.themeMode?.newValue === 'system' ||
+        changes.themeMode?.newValue === 'dark' ||
+        changes.themeMode?.newValue === 'light'
+      ) {
+        setThemeMode(changes.themeMode.newValue);
       }
     };
     chrome.storage.onChanged.addListener(onStorageChange);
@@ -879,6 +942,7 @@ export default function App() {
       autoOrganizeDownloads,
       autoSubmitOnDispatch,
       floatingDockEnabled,
+      themeMode,
       remoteUrl
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -919,6 +983,9 @@ export default function App() {
       }
       if (typeof updates.floatingDockEnabled === 'boolean') {
         setFloatingDockEnabled(updates.floatingDockEnabled);
+      }
+      if (updates.themeMode) {
+        setThemeMode(updates.themeMode);
       }
       if (typeof updates.remoteRulesUrl === 'string') {
         setRemoteUrl(updates.remoteRulesUrl);
@@ -1099,6 +1166,7 @@ export default function App() {
           creditHistory={creditHistory}
           recentPrompts={recentPrompts}
           storyboardItems={storyboardHook.storyboardItems}
+          queueTargetTool={storyboardHook.queueTargetTool}
           rawVideoCount={mediaHook.rawVideoCount}
           audioCount={mediaHook.audioCount}
           outputCount={mediaHook.outputCount}
@@ -1134,130 +1202,153 @@ export default function App() {
       )}
 
       {activeTab === 'storyboard' && (
-        <StoryboardTemplatesTab
-          draft={draft}
-          templateBrief={templateHook.templateBrief}
-          briefPresets={templateHook.briefPresets}
-          pinnedTemplateIds={templateHook.pinnedTemplateIds}
-          storyboardItems={storyboardHook.storyboardItems}
-          templates={templateHook.templates}
-          tools={enabledTools}
-          autoSubmitOnDispatch={autoSubmitOnDispatch}
-          isWorking={isWorking}
-          onUpdateTemplateBrief={templateHook.handleUpdateTemplateBrief}
-          onBriefBlur={templateHook.flushTemplateBriefNow}
-          onResetBriefExtras={templateHook.handleResetBriefExtras}
-          onSaveBriefPreset={templateHook.handleSaveBriefPreset}
-          onApplyBriefPreset={templateHook.handleApplyBriefPreset}
-          onDeleteBriefPreset={templateHook.handleDeleteBriefPreset}
-          onTogglePinTemplate={templateHook.handleTogglePinTemplate}
-          onCopyTemplateText={templateHook.handleCopyTemplateText}
-          onTranslateBriefWithGemini={templateHook.handleTranslateBriefWithGemini}
-          onExportTemplates={templateHook.handleExportTemplates}
-          onImportTemplates={templateHook.handleImportTemplates}
-          onWarnToast={(msg) => showToast(msg, true)}
-          onSplitFromDraft={(mode) => storyboardHook.splitDraftIntoStoryboard(false, mode)}
-          onPolishQueueContinuity={storyboardHook.handlePolishQueueContinuity}
-          onGenerateBridgeShot={storyboardHook.handleGenerateBridgeShot}
-          onToggleStoryboardDone={storyboardHook.handleToggleStoryboardDone}
-          onUpdateStoryboardItem={storyboardHook.handleUpdateStoryboardItem}
-          onMoveStoryboardItem={storyboardHook.handleMoveStoryboardItem}
-          onAddStoryboardItem={storyboardHook.handleAddStoryboardItem}
-          onResetAllStoryboard={storyboardHook.handleResetAllStoryboard}
-          onRemoveStoryboardItem={storyboardHook.handleRemoveStoryboardItem}
-          onClearCompletedStoryboard={storyboardHook.handleClearCompletedStoryboard}
-          onDispatchTextTo={dispatchTextTo}
-          onApplyTemplateToDraft={templateHook.handleApplyTemplateToDraft}
-          onAddTemplate={templateHook.handleAddTemplate}
-          onUpdateTemplate={templateHook.handleUpdateTemplate}
-          onDeleteTemplate={templateHook.handleDeleteTemplate}
-          onResetDefaultTemplates={templateHook.handleResetDefaultTemplates}
-        />
+        <Suspense fallback={TAB_SUSPENSE_FALLBACK}>
+          <LazyStoryboardTemplatesTab
+            draft={draft}
+            templateBrief={templateHook.templateBrief}
+            briefPresets={templateHook.briefPresets}
+            pinnedTemplateIds={templateHook.pinnedTemplateIds}
+            storyboardItems={storyboardHook.storyboardItems}
+            queueTargetTool={storyboardHook.queueTargetTool}
+            focusSearchToken={focusSearchToken}
+            templates={templateHook.templates}
+            tools={enabledTools}
+            autoSubmitOnDispatch={autoSubmitOnDispatch}
+            isWorking={isWorking}
+            onUpdateTemplateBrief={templateHook.handleUpdateTemplateBrief}
+            onBriefBlur={templateHook.flushTemplateBriefNow}
+            onResetBriefExtras={templateHook.handleResetBriefExtras}
+            onSaveBriefPreset={templateHook.handleSaveBriefPreset}
+            onApplyBriefPreset={templateHook.handleApplyBriefPreset}
+            onDeleteBriefPreset={templateHook.handleDeleteBriefPreset}
+            onTogglePinTemplate={templateHook.handleTogglePinTemplate}
+            onCopyTemplateText={templateHook.handleCopyTemplateText}
+            onTranslateBriefWithGemini={templateHook.handleTranslateBriefWithGemini}
+            onExportTemplates={templateHook.handleExportTemplates}
+            onImportTemplates={templateHook.handleImportTemplates}
+            onWarnToast={(msg) => showToast(msg, true)}
+            onQueueTargetToolChange={storyboardHook.setQueueTargetTool}
+            onSplitFromDraft={(mode) => storyboardHook.splitDraftIntoStoryboard(false, mode)}
+            onPolishQueueContinuity={storyboardHook.handlePolishQueueContinuity}
+            onGenerateBridgeShot={storyboardHook.handleGenerateBridgeShot}
+            onToggleStoryboardDone={storyboardHook.handleToggleStoryboardDone}
+            onUpdateStoryboardItem={storyboardHook.handleUpdateStoryboardItem}
+            onMoveStoryboardItem={storyboardHook.handleMoveStoryboardItem}
+            onAddStoryboardItem={storyboardHook.handleAddStoryboardItem}
+            onResetAllStoryboard={storyboardHook.handleResetAllStoryboard}
+            onRemoveStoryboardItem={storyboardHook.handleRemoveStoryboardItem}
+            onClearCompletedStoryboard={storyboardHook.handleClearCompletedStoryboard}
+            onDispatchTextTo={dispatchTextTo}
+            onApplyTemplateToDraft={templateHook.handleApplyTemplateToDraft}
+            onAddTemplate={templateHook.handleAddTemplate}
+            onUpdateTemplate={templateHook.handleUpdateTemplate}
+            onDeleteTemplate={templateHook.handleDeleteTemplate}
+            onResetDefaultTemplates={templateHook.handleResetDefaultTemplates}
+          />
+        </Suspense>
       )}
 
       {activeTab === 'archives' && (
-        <ArchivesTab
-          currentProject={currentProject}
-          draft={draft}
-          files={archiveFiles}
-          media={mediaHook.visibleProjectMedia}
-          hiddenMedia={mediaHook.hiddenProjectMedia}
-          recentDownloads={mediaHook.recentDownloads}
-          storageStatus={storageStatus}
-          lastComposedOutput={mediaHook.lastComposedOutput}
-          previewText={previewText}
-          previewTarget={previewTarget}
-          creditHistory={creditHistory}
-          tools={allTools}
-          isWorking={isWorking}
-          isComposing={mediaHook.isComposing}
-          onRefreshArchives={handleRefreshArchives}
-          onRefreshMedia={() => void mediaHook.refreshProjectMedia(currentProject)}
-          onComposeVideo={mediaHook.handleComposeVideo}
-          onComposeImageVideo={mediaHook.handleComposeImageVideo}
-          onOpenVoiceoverTool={mediaHook.handleOpenVoiceoverTool}
-          onOpenArchiveFile={mediaHook.handleOpenArchiveFile}
-          onRevealArchiveFile={mediaHook.handleRevealArchiveFile}
-          onHideMedia={mediaHook.handleHideMedia}
-          onRestoreHiddenMedia={mediaHook.handleRestoreHiddenMedia}
-          onScanRecentDownloads={mediaHook.handleScanRecentDownloads}
-          onImportDownload={mediaHook.handleImportDownload}
-          onOpenColabComposer={mediaHook.handleOpenColabComposer}
-          onReadArchive={handleReadArchive}
-          onDeleteArchive={handleDeleteArchive}
-          onOpenArchiveDir={handleOpenArchiveDir}
-          onLoadPreviewToDraft={(content) => {
-            setDraft(content);
-            chrome.storage.local.set({ draftPrompt: content });
-            setActiveTab('workspace');
-            showToast('已载入中转站');
-          }}
-        />
+        <Suspense fallback={TAB_SUSPENSE_FALLBACK}>
+          <LazyArchivesTab
+            currentProject={currentProject}
+            draft={draft}
+            files={archiveFiles}
+            media={mediaHook.visibleProjectMedia}
+            hiddenMedia={mediaHook.hiddenProjectMedia}
+            recentDownloads={mediaHook.recentDownloads}
+            storageStatus={storageStatus}
+            lastComposedOutput={mediaHook.lastComposedOutput}
+            previewText={previewText}
+            previewTarget={previewTarget}
+            creditHistory={creditHistory}
+            tools={allTools}
+            isWorking={isWorking}
+            isComposing={mediaHook.isComposing}
+            composeProgress={mediaHook.composeProgress}
+            audioPreview={mediaHook.audioPreview}
+            isProcessingAudio={mediaHook.isProcessingAudio}
+            onRefreshArchives={handleRefreshArchives}
+            onRefreshMedia={() => void mediaHook.refreshProjectMedia(currentProject)}
+            onComposeVideo={mediaHook.handleComposeVideo}
+            onComposeImageVideo={mediaHook.handleComposeImageVideo}
+            onCancelCompose={() => void mediaHook.handleCancelCompose()}
+            onLoadAudioPreview={(proj, filename) =>
+              void mediaHook.handleLoadAudioPreview(proj, filename)
+            }
+            onCloseAudioPreview={mediaHook.handleCloseAudioPreview}
+            onProcessAudio={(payload) => void mediaHook.handleProcessAudio(payload)}
+            onOpenVoiceoverTool={mediaHook.handleOpenVoiceoverTool}
+            onOpenArchiveFile={mediaHook.handleOpenArchiveFile}
+            onRevealArchiveFile={mediaHook.handleRevealArchiveFile}
+            onHideMedia={mediaHook.handleHideMedia}
+            onRestoreHiddenMedia={mediaHook.handleRestoreHiddenMedia}
+            onScanRecentDownloads={mediaHook.handleScanRecentDownloads}
+            onImportDownload={mediaHook.handleImportDownload}
+            onOpenColabComposer={mediaHook.handleOpenColabComposer}
+            onReadArchive={handleReadArchive}
+            onDeleteArchive={handleDeleteArchive}
+            onOpenArchiveDir={handleOpenArchiveDir}
+            onLoadPreviewToDraft={(content) => {
+              setDraft(content);
+              chrome.storage.local.set({ draftPrompt: content });
+              setActiveTab('workspace');
+              showToast('已载入中转站');
+            }}
+          />
+        </Suspense>
       )}
 
       {activeTab === 'settings' && (
-        <SettingsTab
-          allTools={allTools}
-          extensionVersion={extensionVersion}
-          compatReport={compatReport}
-          lowCreditThreshold={lowCreditThreshold}
-          autoOrganizeDownloads={autoOrganizeDownloads}
-          autoSubmitOnDispatch={autoSubmitOnDispatch}
-          floatingDockEnabled={floatingDockEnabled}
-          remoteUrl={remoteUrl}
-          storageStatus={storageStatus}
-          isWorking={isWorking}
-          onThresholdChange={(v) => {
-            setLowCreditThreshold(v);
-            chrome.storage.local.set({ lowCreditThreshold: v });
-          }}
-          onAutoOrganizeChange={(v) => {
-            setAutoOrganizeDownloads(v);
-            chrome.storage.local.set({ autoOrganizeDownloads: v });
-          }}
-          onAutoSubmitChange={(v) => {
-            setAutoSubmitOnDispatch(v);
-            chrome.storage.local.set({ autoSubmitOnDispatch: v });
-          }}
-          onFloatingDockChange={(v) => {
-            setFloatingDockEnabled(v);
-            chrome.storage.local.set({ floatingDockEnabled: v });
-          }}
-          onToggleToolVisibility={handleToggleToolVisibility}
-          onMoveTool={handleMoveTool}
-          onAddCustomTool={handleAddCustomTool}
-          onDeleteCustomTool={handleDeleteCustomTool}
-          onRemoteUrlChange={setRemoteUrl}
-          onSyncRules={syncRules}
-          onUpdateStorageSettings={handleUpdateStorageSettings}
-          onRefreshStorageStatus={() => void refreshStorageStatus()}
-          onOpenChromeUrl={handleOpenChromeUrl}
-          onDiagnoseActiveTab={handleDiagnoseActiveTab}
-          onReloadExtension={handleReloadExtension}
-          onCopyCompatReport={handleCopyCompatReport}
-          onExportBackup={handleExportBackup}
-          onImportBackup={handleImportBackup}
-        />
+        <Suspense fallback={TAB_SUSPENSE_FALLBACK}>
+          <LazySettingsTab
+            allTools={allTools}
+            extensionVersion={extensionVersion}
+            compatReport={compatReport}
+            lowCreditThreshold={lowCreditThreshold}
+            autoOrganizeDownloads={autoOrganizeDownloads}
+            autoSubmitOnDispatch={autoSubmitOnDispatch}
+            floatingDockEnabled={floatingDockEnabled}
+            themeMode={themeMode}
+            remoteUrl={remoteUrl}
+            storageStatus={storageStatus}
+            isWorking={isWorking}
+            onThresholdChange={(v) => {
+              setLowCreditThreshold(v);
+              chrome.storage.local.set({ lowCreditThreshold: v });
+            }}
+            onAutoOrganizeChange={(v) => {
+              setAutoOrganizeDownloads(v);
+              chrome.storage.local.set({ autoOrganizeDownloads: v });
+            }}
+            onAutoSubmitChange={(v) => {
+              setAutoSubmitOnDispatch(v);
+              chrome.storage.local.set({ autoSubmitOnDispatch: v });
+            }}
+            onFloatingDockChange={(v) => {
+              setFloatingDockEnabled(v);
+              chrome.storage.local.set({ floatingDockEnabled: v });
+            }}
+            onThemeModeChange={(mode) => {
+              setThemeMode(mode);
+              chrome.storage.local.set({ themeMode: mode });
+            }}
+            onToggleToolVisibility={handleToggleToolVisibility}
+            onMoveTool={handleMoveTool}
+            onAddCustomTool={handleAddCustomTool}
+            onDeleteCustomTool={handleDeleteCustomTool}
+            onRemoteUrlChange={setRemoteUrl}
+            onSyncRules={syncRules}
+            onUpdateStorageSettings={handleUpdateStorageSettings}
+            onRefreshStorageStatus={() => void refreshStorageStatus()}
+            onOpenChromeUrl={handleOpenChromeUrl}
+            onDiagnoseActiveTab={handleDiagnoseActiveTab}
+            onReloadExtension={handleReloadExtension}
+            onCopyCompatReport={handleCopyCompatReport}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
+          />
+        </Suspense>
       )}
     </div>
   );

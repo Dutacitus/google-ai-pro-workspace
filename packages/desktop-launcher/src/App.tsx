@@ -68,6 +68,32 @@ interface DashboardState {
   drive_status: GoogleDriveStatus;
 }
 
+interface ProfileRuntimeItem {
+  id: string;
+  running: boolean;
+  running_state: 'running' | 'stopped' | 'unknown';
+  snapshot?: ProfileQuotaSnapshot | null;
+}
+
+interface RuntimeStatus {
+  profiles: ProfileRuntimeItem[];
+  drive_running: boolean;
+}
+
+type ThemeMode = 'system' | 'dark' | 'light';
+
+const THEME_STORAGE_KEY = 'gaw-theme-mode';
+
+function loadStoredThemeMode(): ThemeMode {
+  try {
+    const val = localStorage.getItem(THEME_STORAGE_KEY);
+    if (val === 'dark' || val === 'light' || val === 'system') return val;
+  } catch {
+    // 忽略受限环境 localStorage 异常
+  }
+  return 'system';
+}
+
 const TOOL_LABELS: Record<string, string> = {
   gemini: 'Gemini',
   notebooklm: 'NotebookLM',
@@ -111,9 +137,32 @@ export default function App() {
 
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadStoredThemeMode());
 
   const didInitRef = useRef(false);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // 忽略存储写入异常
+    }
+    if (themeMode === 'system') {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = themeMode;
+    }
+  }, [themeMode]);
+
+  const cycleThemeMode = () => {
+    setThemeMode((prev) =>
+      prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'
+    );
+  };
+
+  const themeButtonLabel =
+    themeMode === 'light' ? '☀ 浅色' : themeMode === 'dark' ? '☾ 暗色' : '◐ 系统';
 
   const isMac =
     typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
@@ -160,13 +209,50 @@ export default function App() {
     [report]
   );
 
+  const refreshRuntimeStatus = useCallback(async () => {
+    try {
+      const rt = await invoke<RuntimeStatus>('get_runtime_status');
+      let topologyChanged = false;
+      setProfiles((prev) => {
+        if (prev.length !== rt.profiles.length) {
+          topologyChanged = true;
+          return prev;
+        }
+        const byId = new Map(rt.profiles.map((item) => [item.id, item]));
+        for (const p of prev) {
+          if (!byId.has(p.id)) {
+            topologyChanged = true;
+            return prev;
+          }
+        }
+        return prev.map((p) => {
+          const updated = byId.get(p.id);
+          if (!updated) return p;
+          return {
+            ...p,
+            running: updated.running,
+            running_state: updated.running_state,
+            snapshot: updated.snapshot ?? p.snapshot ?? null
+          };
+        });
+      });
+      if (topologyChanged) {
+        void init(false);
+        return;
+      }
+      setDriveStatus((prev) => (prev ? { ...prev, drive_running: rt.drive_running } : prev));
+    } catch {
+      // 后台轮询静默忽略瞬态错误，保留上次有效状态
+    }
+  }, [init]);
+
   useEffect(() => {
     void init(true);
-    const onFocus = () => void init(false);
+    const onFocus = () => void refreshRuntimeStatus();
     window.addEventListener('focus', onFocus);
     const pollTimer = setInterval(() => {
       if (!document.hidden) {
-        void init(false);
+        void refreshRuntimeStatus();
       }
     }, 8000);
     return () => {
@@ -174,7 +260,7 @@ export default function App() {
       clearInterval(pollTimer);
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     };
-  }, [init]);
+  }, [init, refreshRuntimeStatus]);
 
   const handleCreate = async () => {
     const trimmed = newName.trim();
@@ -427,6 +513,15 @@ export default function App() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button
             type="button"
+            onClick={cycleThemeMode}
+            className="dl-btn dl-btn-ghost"
+            aria-label="切换界面主题"
+            title="切换外观主题（跟随系统 / 浅色 / 暗色）"
+          >
+            {themeButtonLabel}
+          </button>
+          <button
+            type="button"
             onClick={handleOpenArchiveDir}
             className="dl-btn"
             style={{ color: 'var(--green)' }}
@@ -437,6 +532,7 @@ export default function App() {
             type="button"
             onClick={() => void init(true)}
             className="dl-btn dl-btn-ghost"
+            aria-label="强制刷新全量状态"
             title="强制刷新运行状态、环境健康状态与额度快照"
           >
             ↻
@@ -983,7 +1079,7 @@ export default function App() {
         )}
       </div>
 
-      <div style={{ marginTop: 12, fontSize: 10, color: '#6e7073', textAlign: 'center' }}>
+      <div style={{ marginTop: 12, fontSize: 10, color: 'var(--text-dim)', textAlign: 'center' }}>
         {globalShortcutText} 随时呼出 · 关闭窗口将最小化到顶部菜单栏
       </div>
     </div>

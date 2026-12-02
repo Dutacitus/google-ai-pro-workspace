@@ -187,6 +187,46 @@ export type ComposeTransition =
   | 'wipeleft'
   | 'none';
 
+export type ThemeMode = 'system' | 'dark' | 'light';
+
+export type QueueTargetTool = 'flow' | 'flowmusic';
+
+export interface ComposeProgressEvent {
+  active: boolean;
+  percent: number;
+  elapsedSec: number;
+  outTimeSec?: number;
+  totalSec?: number;
+  message: string;
+  updatedAt: number;
+}
+
+export interface ProcessAudioPayload {
+  project: string;
+  filename: string;
+  startSec?: number;
+  endSec?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+  format?: 'mp3' | 'wav';
+}
+
+export interface ReadMediaChunkPayload {
+  project: string;
+  filename: string;
+  offsetBytes?: number;
+  chunkBytes?: number;
+}
+
+export interface ReadMediaChunkResult {
+  mimeType: string;
+  base64: string;
+  offsetBytes: number;
+  chunkLength: number;
+  totalBytes: number;
+  done: boolean;
+}
+
 export interface ComposeVideoPayload {
   project: string;
   videoFilenames: string[];
@@ -197,6 +237,7 @@ export interface ComposeVideoPayload {
   transition?: ComposeTransition;
   aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
   subtitleText?: string;
+  streamProgress?: boolean;
 }
 
 export interface ComposeImageVideoPayload {
@@ -210,6 +251,7 @@ export interface ComposeImageVideoPayload {
   transition?: ComposeTransition;
   aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
   subtitleText?: string;
+  streamProgress?: boolean;
 }
 
 export interface MediaSyncEvent {
@@ -322,6 +364,9 @@ export type ExtensionMessage =
   | { type: 'NATIVE_LIST_PROJECT_MEDIA'; payload: { project: string } }
   | { type: 'NATIVE_COMPOSE_VIDEO'; payload: ComposeVideoPayload }
   | { type: 'NATIVE_COMPOSE_IMAGE_VIDEO'; payload: ComposeImageVideoPayload }
+  | { type: 'NATIVE_CANCEL_COMPOSE' }
+  | { type: 'NATIVE_READ_MEDIA_CHUNK'; payload: ReadMediaChunkPayload }
+  | { type: 'NATIVE_PROCESS_AUDIO'; payload: ProcessAudioPayload }
   | { type: 'NATIVE_OPEN_ARCHIVE_FILE'; payload: { project?: string; filename: string } }
   | { type: 'NATIVE_REVEAL_ARCHIVE_FILE'; payload: { project?: string; filename: string } }
   | { type: 'NATIVE_DELETE_MEDIA'; payload: { project?: string; filename: string } }

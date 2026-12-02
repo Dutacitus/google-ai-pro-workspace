@@ -29,6 +29,7 @@ import {
   submitPromptInput
 } from '../adapters/dom-input';
 import { FloatingQuickDock } from '../adapters/floating-dock';
+import { watchSpaLocation } from '../adapters/spa-location-watcher';
 
 const GENERIC_RESPONSE_SELECTORS = [
   'model-response .markdown',
@@ -626,15 +627,11 @@ export default defineContentScript({
 
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('click', onClick, true);
-    window.addEventListener('popstate', handleLocationChange);
-    window.addEventListener('hashchange', handleLocationChange);
-    const urlPollTimer = setInterval(() => {
-      if (tornDown || !isContextValid()) {
-        teardown();
-        return;
-      }
-      if (window.location.href !== lastHref) handleLocationChange();
-    }, 1200);
+    const spaWatcher = watchSpaLocation(handleLocationChange, undefined, {
+      fallbackPollMs: 2500,
+      isAlive: () => !tornDown && isContextValid(),
+      onDead: () => teardown()
+    });
 
     // 监听手动刷新额度、提取内容与跨工具 Prompt 填充指令
     const onRuntimeMessage = (
@@ -764,7 +761,7 @@ export default defineContentScript({
       for (const t of initialTimers) clearTimeout(t);
       if (debounceTimer) clearTimeout(debounceTimer);
       if (usageTimer) clearTimeout(usageTimer);
-      if (urlPollTimer) clearInterval(urlPollTimer);
+      spaWatcher.cleanup();
       observer?.disconnect();
       dock?.destroy();
       try {
@@ -779,8 +776,6 @@ export default defineContentScript({
       }
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('click', onClick, true);
-      window.removeEventListener('popstate', handleLocationChange);
-      window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('pagehide', teardown);
       releaseContentScriptSlot(g, GUARD_KEY, guardHandle);
     };

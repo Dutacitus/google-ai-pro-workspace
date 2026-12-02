@@ -1,13 +1,19 @@
 use crate::protocol::{
-    ComposeImageVideoPayload, ComposeVideoPayload, NativeResponse, FFMPEG_TIMEOUT, FFPROBE_TIMEOUT,
+    ComposeImageVideoPayload, ComposeVideoPayload, NativeResponse, ProcessAudioPayload,
+    FFMPEG_TIMEOUT, FFPROBE_TIMEOUT, MAX_STDERR_TAIL_BYTES,
 };
 use crate::util::{
-    append_diag_log, atomic_write_bytes, current_timestamp_label, find_ffmpeg_bin,
-    find_ffprobe_bin, find_matching_file_in_dir, run_command_with_timeout, sanitize_project,
-    unique_dest_path, unique_tmp_path, validate_existing_filename,
+    append_diag_log, atomic_write_bytes, current_timestamp_label, detect_media_kind,
+    find_ffmpeg_bin, find_ffprobe_bin, find_matching_file_in_dir, read_tail_stream,
+    run_command_with_timeout, sanitize_project, unique_dest_path, unique_tmp_path,
+    validate_existing_filename, CommandRunOutput,
 };
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(crate) struct VideoClipMeta {
@@ -714,24 +720,189 @@ fn write_optional_srt_file(
     }
 }
 
-fn execute_ffmpeg_compose(
-    app_data_root: &Path,
+pub(crate) type ProgressCallback<'a> = &'a mut dyn FnMut(u8, f64, f64, f64);
+pub(crate) type CancelCheck<'a> = &'a mut dyn FnMut() -> bool;
+
+pub(crate) fn parse_ffmpeg_progress_line(line: &str) -> Option<f64> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("out_time_us=") {
+        if let Ok(us) = rest.trim().parse::<f64>() {
+            if us.is_finite() && us >= 0.0 {
+                return Some(us / 1_000_000.0);
+            }
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("out_time=") {
+        let mut parts = rest.trim().split(':');
+        let h = parts.next()?.parse::<f64>().ok()?;
+        let m = parts.next()?.parse::<f64>().ok()?;
+        let s = parts.next()?.parse::<f64>().ok()?;
+        let total = h * 3600.0 + m * 60.0 + s;
+        if total.is_finite() && total >= 0.0 {
+            return Some(total);
+        }
+    }
+    None
+}
+
+pub(crate) fn compute_progress_percent(out_sec: f64, total_sec: f64) -> u8 {
+    if !out_sec.is_finite() || !total_sec.is_finite() || total_sec <= 0.0 {
+        return 0;
+    }
+    ((out_sec / total_sec) * 100.0).floor().clamp(0.0, 99.0) as u8
+}
+
+pub(crate) fn run_ffmpeg_with_progress(
     ffmpeg_bin: &Path,
     args: &[String],
-    tmp_out_path: &Path,
-    final_out_path: &Path,
-    srt_file_path: Option<&Path>,
-    err_prefix: &str,
+    timeout: Duration,
+    total_dur: f64,
+    mut should_cancel: Option<CancelCheck<'_>>,
+    mut on_progress: Option<ProgressCallback<'_>>,
+) -> Result<CommandRunOutput, String> {
+    let mut full_args = Vec::with_capacity(args.len() + 3);
+    full_args.push("-progress".to_string());
+    full_args.push("pipe:1".to_string());
+    full_args.push("-nostats".to_string());
+    full_args.extend(args.iter().cloned());
+
+    let mut child = Command::new(ffmpeg_bin)
+        .args(&full_args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let (line_tx, line_rx) = mpsc::channel::<String>();
+    let stdout_handle = std::thread::spawn(move || {
+        if let Some(pipe) = stdout_pipe {
+            let reader = BufReader::new(pipe);
+            for line in reader.lines().map_while(Result::ok) {
+                if line_tx.send(line).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let stderr_handle = std::thread::spawn(move || {
+        stderr_pipe
+            .map(|r| read_tail_stream(r, MAX_STDERR_TAIL_BYTES))
+            .unwrap_or_default()
+    });
+
+    let start = Instant::now();
+    let mut last_emit = Instant::now() - Duration::from_secs(1);
+    let mut last_pct: Option<u8> = None;
+    let mut latest_out_sec = 0.0f64;
+
+    if let Some(ref mut cb) = on_progress {
+        cb(0, 0.0, 0.0, total_dur);
+        last_pct = Some(0);
+    }
+
+    loop {
+        if should_cancel.as_mut().map(|f| f()).unwrap_or(false) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_handle.join();
+            let _ = stderr_handle.join();
+            return Err("CANCELLED: 已取消视频合成".to_string());
+        }
+
+        if start.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_handle.join();
+            let _ = stderr_handle.join();
+            return Err(format!("命令执行超时（>{}s）", timeout.as_secs()));
+        }
+
+        match line_rx.recv_timeout(Duration::from_millis(80)) {
+            Ok(line) => {
+                if let Some(out_sec) = parse_ffmpeg_progress_line(&line) {
+                    latest_out_sec = latest_out_sec.max(out_sec);
+                    let pct = compute_progress_percent(latest_out_sec, total_dur);
+                    let elapsed = start.elapsed().as_secs_f64();
+                    let pct_changed = last_pct.map(|p| pct >= p.saturating_add(2)).unwrap_or(true);
+                    if pct_changed || last_emit.elapsed() >= Duration::from_millis(250) {
+                        if let Some(ref mut cb) = on_progress {
+                            cb(pct, elapsed, latest_out_sec, total_dur);
+                        }
+                        last_pct = Some(pct);
+                        last_emit = Instant::now();
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
+        }
+
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                while let Ok(line) = line_rx.try_recv() {
+                    if let Some(out_sec) = parse_ffmpeg_progress_line(&line) {
+                        latest_out_sec = latest_out_sec.max(out_sec);
+                    }
+                }
+                let _ = stdout_handle.join();
+                let stderr = stderr_handle.join().unwrap_or_default();
+                return Ok(CommandRunOutput {
+                    status,
+                    stdout: Vec::new(),
+                    stderr,
+                });
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                return Err(format!("等待 FFmpeg 状态失败: {}", e));
+            }
+        }
+    }
+}
+
+struct FfmpegComposeJob<'a> {
+    app_data_root: &'a Path,
+    ffmpeg_bin: &'a Path,
+    args: &'a [String],
+    tmp_out_path: &'a Path,
+    final_out_path: &'a Path,
+    srt_file_path: Option<&'a Path>,
+    err_prefix: &'a str,
+    total_dur: f64,
+}
+
+fn execute_ffmpeg_compose(
+    job: FfmpegComposeJob<'_>,
+    should_cancel: Option<CancelCheck<'_>>,
+    on_progress: Option<ProgressCallback<'_>>,
 ) -> Result<u64, String> {
-    let run_res = match run_command_with_timeout(ffmpeg_bin, args, FFMPEG_TIMEOUT) {
+    let run_res = match run_ffmpeg_with_progress(
+        job.ffmpeg_bin,
+        job.args,
+        FFMPEG_TIMEOUT,
+        job.total_dur,
+        should_cancel,
+        on_progress,
+    ) {
         Ok(o) => o,
         Err(e) => {
-            let _ = fs::remove_file(tmp_out_path);
-            if let Some(sp) = srt_file_path {
+            let _ = fs::remove_file(job.tmp_out_path);
+            if let Some(sp) = job.srt_file_path {
                 let _ = fs::remove_file(sp);
             }
-            let msg = format!("{}{}", err_prefix, e);
-            append_diag_log(app_data_root, "ERROR", &msg);
+            let msg = if e.starts_with("CANCELLED:") {
+                e
+            } else {
+                format!("{}{}", job.err_prefix, e)
+            };
+            append_diag_log(job.app_data_root, "ERROR", &msg);
             return Err(msg);
         }
     };
@@ -747,44 +918,63 @@ fn execute_ffmpeg_compose(
             .rev()
             .collect::<Vec<_>>()
             .join(" | ");
-        let _ = fs::remove_file(tmp_out_path);
-        if let Some(sp) = srt_file_path {
+        let _ = fs::remove_file(job.tmp_out_path);
+        if let Some(sp) = job.srt_file_path {
             let _ = fs::remove_file(sp);
         }
-        let msg = format!("{}{}", err_prefix, tail);
-        append_diag_log(app_data_root, "ERROR", &msg);
+        let msg = format!("{}{}", job.err_prefix, tail);
+        append_diag_log(job.app_data_root, "ERROR", &msg);
         return Err(msg);
     }
 
-    let tmp_size = fs::metadata(tmp_out_path).map(|m| m.len()).unwrap_or(0);
+    let tmp_size = fs::metadata(job.tmp_out_path).map(|m| m.len()).unwrap_or(0);
     if tmp_size == 0 {
-        let _ = fs::remove_file(tmp_out_path);
-        if let Some(sp) = srt_file_path {
+        let _ = fs::remove_file(job.tmp_out_path);
+        if let Some(sp) = job.srt_file_path {
             let _ = fs::remove_file(sp);
         }
-        let msg = format!("{}输出文件为空", err_prefix);
-        append_diag_log(app_data_root, "ERROR", &msg);
+        let msg = format!("{}输出文件为空", job.err_prefix);
+        append_diag_log(job.app_data_root, "ERROR", &msg);
         return Err(msg);
     }
 
-    if let Err(e) = fs::rename(tmp_out_path, final_out_path) {
-        let _ = fs::remove_file(tmp_out_path);
-        if let Some(sp) = srt_file_path {
+    if let Err(e) = fs::rename(job.tmp_out_path, job.final_out_path) {
+        let _ = fs::remove_file(job.tmp_out_path);
+        if let Some(sp) = job.srt_file_path {
             let _ = fs::remove_file(sp);
         }
-        let msg = format!("{}提交成片文件失败: {}", err_prefix, e);
-        append_diag_log(app_data_root, "ERROR", &msg);
+        let msg = format!("{}提交成片文件失败: {}", job.err_prefix, e);
+        append_diag_log(job.app_data_root, "ERROR", &msg);
         return Err(msg);
     }
 
-    Ok(fs::metadata(final_out_path).map(|m| m.len()).unwrap_or(tmp_size))
+    Ok(fs::metadata(job.final_out_path).map(|m| m.len()).unwrap_or(tmp_size))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn handle_compose_project_video(
     archive_root: &Path,
     downloads_ws_root: &Path,
     app_data_root: &Path,
     payload: ComposeVideoPayload,
+) -> NativeResponse {
+    handle_compose_project_video_with_progress(
+        archive_root,
+        downloads_ws_root,
+        app_data_root,
+        payload,
+        None,
+        None,
+    )
+}
+
+pub(crate) fn handle_compose_project_video_with_progress(
+    archive_root: &Path,
+    downloads_ws_root: &Path,
+    app_data_root: &Path,
+    payload: ComposeVideoPayload,
+    should_cancel: Option<CancelCheck<'_>>,
+    on_progress: Option<ProgressCallback<'_>>,
 ) -> NativeResponse {
     let Some(ffmpeg_bin) = find_ffmpeg_bin() else {
         return NativeResponse::err(
@@ -872,16 +1062,25 @@ pub(crate) fn handle_compose_project_video(
     );
 
     let size_bytes = match execute_ffmpeg_compose(
-        app_data_root,
-        &ffmpeg_bin,
-        &args,
-        &tmp_out_path,
-        &out_path,
-        srt_file_path.as_deref(),
-        "视频合成失败：",
+        FfmpegComposeJob {
+            app_data_root,
+            ffmpeg_bin: &ffmpeg_bin,
+            args: &args,
+            tmp_out_path: &tmp_out_path,
+            final_out_path: &out_path,
+            srt_file_path: srt_file_path.as_deref(),
+            err_prefix: "视频合成失败：",
+            total_dur,
+        },
+        should_cancel,
+        on_progress,
     ) {
         Ok(sz) => sz,
-        Err(msg) => return NativeResponse::err(msg),
+        Err(msg) => {
+            return NativeResponse::err(
+                msg.strip_prefix("CANCELLED: ").unwrap_or(&msg).to_string(),
+            );
+        }
     };
 
     NativeResponse::ok_with_data(
@@ -895,11 +1094,30 @@ pub(crate) fn handle_compose_project_video(
     )
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn handle_compose_image_video(
     archive_root: &Path,
     downloads_ws_root: &Path,
     app_data_root: &Path,
     payload: ComposeImageVideoPayload,
+) -> NativeResponse {
+    handle_compose_image_video_with_progress(
+        archive_root,
+        downloads_ws_root,
+        app_data_root,
+        payload,
+        None,
+        None,
+    )
+}
+
+pub(crate) fn handle_compose_image_video_with_progress(
+    archive_root: &Path,
+    downloads_ws_root: &Path,
+    app_data_root: &Path,
+    payload: ComposeImageVideoPayload,
+    should_cancel: Option<CancelCheck<'_>>,
+    on_progress: Option<ProgressCallback<'_>>,
 ) -> NativeResponse {
     let Some(ffmpeg_bin) = find_ffmpeg_bin() else {
         return NativeResponse::err(
@@ -1017,16 +1235,25 @@ pub(crate) fn handle_compose_image_video(
     );
 
     let size_bytes = match execute_ffmpeg_compose(
-        app_data_root,
-        &ffmpeg_bin,
-        &args,
-        &tmp_out_path,
-        &out_path,
-        srt_file_path.as_deref(),
-        "图文视频合成失败：",
+        FfmpegComposeJob {
+            app_data_root,
+            ffmpeg_bin: &ffmpeg_bin,
+            args: &args,
+            tmp_out_path: &tmp_out_path,
+            final_out_path: &out_path,
+            srt_file_path: srt_file_path.as_deref(),
+            err_prefix: "图文视频合成失败：",
+            total_dur,
+        },
+        should_cancel,
+        on_progress,
     ) {
         Ok(sz) => sz,
-        Err(msg) => return NativeResponse::err(msg),
+        Err(msg) => {
+            return NativeResponse::err(
+                msg.strip_prefix("CANCELLED: ").unwrap_or(&msg).to_string(),
+            );
+        }
     };
 
     NativeResponse::ok_with_data(
@@ -1035,6 +1262,167 @@ pub(crate) fn handle_compose_image_video(
             "filename": final_filename,
             "path": out_path.display().to_string(),
             "sizeBytes": size_bytes,
+            "project": proj_name
+        }),
+    )
+}
+
+pub(crate) fn build_ffmpeg_process_audio_args(
+    input_path: &Path,
+    output_path: &Path,
+    start_sec: f64,
+    clip_dur: Option<f64>,
+    fade_in_sec: f64,
+    fade_out_sec: f64,
+    format: &str,
+) -> Vec<String> {
+    let mut args = vec!["-y".to_string()];
+    if start_sec > 0.01 {
+        args.push("-ss".to_string());
+        args.push(format!("{start_sec:.3}"));
+    }
+    args.push("-i".to_string());
+    args.push(input_path.display().to_string());
+    if let Some(dur) = clip_dur.filter(|d| d.is_finite() && *d >= 0.1) {
+        args.push("-t".to_string());
+        args.push(format!("{dur:.3}"));
+    }
+
+    let mut af = Vec::new();
+    let max_fade = clip_dur.map(|d| (d * 0.45).max(0.05)).unwrap_or(10.0);
+    if fade_in_sec > 0.01 {
+        let d = fade_in_sec.min(max_fade);
+        af.push(format!("afade=t=in:st=0:d={d:.3}"));
+    }
+    if fade_out_sec > 0.01 {
+        if let Some(dur) = clip_dur.filter(|d| d.is_finite() && *d > 0.1) {
+            let d = fade_out_sec.min(max_fade);
+            let st = (dur - d).max(0.0);
+            af.push(format!("afade=t=out:st={st:.3}:d={d:.3}"));
+        }
+    }
+    if !af.is_empty() {
+        args.push("-af".to_string());
+        args.push(af.join(","));
+    }
+
+    args.push("-vn".to_string());
+    if format.eq_ignore_ascii_case("wav") {
+        args.extend(["-c:a".to_string(), "pcm_s16le".to_string()]);
+    } else {
+        args.extend(["-c:a".to_string(), "libmp3lame".to_string(), "-q:a".to_string(), "2".to_string()]);
+    }
+    args.push(output_path.display().to_string());
+    args
+}
+
+pub(crate) fn handle_process_audio(
+    archive_root: &Path,
+    downloads_ws_root: &Path,
+    app_data_root: &Path,
+    payload: ProcessAudioPayload,
+) -> NativeResponse {
+    let Some(ffmpeg_bin) = find_ffmpeg_bin() else {
+        return NativeResponse::err("未检测到 ffmpeg，可运行 brew install ffmpeg 安装后重试");
+    };
+    if detect_media_kind(&payload.filename) != Some("audio") {
+        return NativeResponse::err("仅支持处理音频文件（mp3 / wav / m4a / aac / ogg / flac）");
+    }
+
+    let proj_name = sanitize_project(&payload.project).unwrap_or_else(|| "默认项目".to_string());
+    let ws_dir = archive_root.join(&proj_name);
+    let dl_dir = downloads_ws_root.join(&proj_name);
+    if let Err(e) = fs::create_dir_all(&ws_dir) {
+        return NativeResponse::err(format!("创建项目输出目录失败: {}", e));
+    }
+
+    let in_path = match resolve_media_in_project(&ws_dir, &dl_dir, &payload.filename) {
+        Ok(p) => p,
+        Err(e) => return NativeResponse::err(e),
+    };
+
+    let ffprobe_bin = find_ffprobe_bin();
+    let source_dur = probe_audio_duration(ffprobe_bin.as_deref(), &in_path);
+    let start_sec = payload.start_sec.unwrap_or(0.0).max(0.0);
+    if let Some(sd) = source_dur {
+        if start_sec >= sd - 0.1 {
+            return NativeResponse::err(format!("起始时间（{start_sec:.1}s）已超出音频总时长（{sd:.1}s）"));
+        }
+    }
+
+    let end_opt = payload
+        .end_sec
+        .filter(|e| e.is_finite() && *e > start_sec + 0.1)
+        .map(|e| match source_dur {
+            Some(sd) => e.min(sd),
+            None => e,
+        });
+
+    let clip_dur = match (end_opt, source_dur) {
+        (Some(end), _) => Some((end - start_sec).max(0.1)),
+        (None, Some(sd)) => Some((sd - start_sec).max(0.1)),
+        (None, None) => None,
+    };
+
+    let fade_in_sec = payload.fade_in_sec.unwrap_or(0.0).clamp(0.0, 15.0);
+    let fade_out_sec = payload.fade_out_sec.unwrap_or(0.0).clamp(0.0, 15.0);
+    let fmt = match payload.format.as_deref().map(str::trim) {
+        Some(f) if f.eq_ignore_ascii_case("wav") => "wav",
+        _ => "mp3",
+    };
+
+    let stem = in_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("audio");
+    let short_stem: String = stem.chars().take(48).collect();
+    let out_name = format!("{}-edited-{}.{}", short_stem, current_timestamp_label(), fmt);
+    let out_path = unique_dest_path(&ws_dir, &out_name);
+    let tmp_out_path = unique_tmp_path(&ws_dir, "audio-edit", fmt);
+    let final_filename = out_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&out_name)
+        .to_string();
+
+    let args = build_ffmpeg_process_audio_args(
+        &in_path,
+        &tmp_out_path,
+        start_sec,
+        clip_dur,
+        fade_in_sec,
+        fade_out_sec,
+        fmt,
+    );
+
+    let size_bytes = match execute_ffmpeg_compose(
+        FfmpegComposeJob {
+            app_data_root,
+            ffmpeg_bin: &ffmpeg_bin,
+            args: &args,
+            tmp_out_path: &tmp_out_path,
+            final_out_path: &out_path,
+            srt_file_path: None,
+            err_prefix: "音频处理失败：",
+            total_dur: clip_dur.unwrap_or(10.0),
+        },
+        None,
+        None,
+    ) {
+        Ok(sz) => sz,
+        Err(msg) => return NativeResponse::err(msg),
+    };
+
+    let final_dur = probe_audio_duration(ffprobe_bin.as_deref(), &out_path).or(clip_dur);
+
+    NativeResponse::ok_with_data(
+        format!("已导出处理后音频：{}", final_filename),
+        serde_json::json!({
+            "filename": final_filename,
+            "path": out_path.display().to_string(),
+            "sizeBytes": size_bytes,
+            "durationSec": final_dur,
             "project": proj_name
         }),
     )

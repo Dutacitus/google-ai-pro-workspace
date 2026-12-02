@@ -5,6 +5,7 @@
   --surface-hover: #252729;
   --border: #333537;
   --border-subtle: #2a2c2f;
+  --border-hover: #494c50;
   --accent: #a8c7fa;
   --accent-bg: #232b38;
   --accent-ink: #062e6f;
@@ -15,9 +16,63 @@
   --amber-bg: #332400;
   --red: #f28b82;
   --red-bg: #361c1a;
+  --danger-ink: #410e0b;
   --text: #e3e3e3;
   --text-muted: #c4c7c5;
   --text-dim: #8e918f;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-2: #edf1f5;
+  --surface-hover: #e5ebf1;
+  --border: #d0d7de;
+  --border-subtle: #e2e8f0;
+  --border-hover: #94a3b8;
+  --accent: #1a56db;
+  --accent-bg: #e8f0fe;
+  --accent-ink: #ffffff;
+  --green: #18794e;
+  --green-bg: #e6f4ea;
+  --green-ink: #ffffff;
+  --amber: #b45309;
+  --amber-bg: #fef3c7;
+  --red: #c5221f;
+  --red-bg: #fce8e6;
+  --danger-ink: #ffffff;
+  --text: #1f2328;
+  --text-muted: #57606a;
+  --text-dim: #6e7781;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --surface-2: #edf1f5;
+    --surface-hover: #e5ebf1;
+    --border: #d0d7de;
+    --border-subtle: #e2e8f0;
+    --border-hover: #94a3b8;
+    --accent: #1a56db;
+    --accent-bg: #e8f0fe;
+    --accent-ink: #ffffff;
+    --green: #18794e;
+    --green-bg: #e6f4ea;
+    --green-ink: #ffffff;
+    --amber: #b45309;
+    --amber-bg: #fef3c7;
+    --red: #c5221f;
+    --red-bg: #fce8e6;
+    --danger-ink: #ffffff;
+    --text: #1f2328;
+    --text-muted: #57606a;
+    --text-dim: #6e7781;
+    color-scheme: light;
+  }
 }
 
 * {
@@ -44,18 +99,27 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #333537;
+  background: var(--border);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #484a4d;
+  background: var(--border-hover);
 }
 
 button {
   font-family: inherit;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease,
     opacity 0.14s ease, transform 0.08s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 button:focus-visible,
@@ -131,8 +195,8 @@ input:focus-visible {
 }
 
 .dl-btn:hover {
-  background: #323538;
-  border-color: #494c50;
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
 }
 
 .dl-btn:active {
@@ -158,7 +222,7 @@ input:focus-visible {
 }
 
 .dl-btn-primary:hover {
-  background: #bdd6fc;
+  filter: brightness(1.06);
 }
 
 .dl-btn-green {
@@ -169,7 +233,7 @@ input:focus-visible {
 }
 
 .dl-btn-green:hover {
-  background: #97d5a8;
+  filter: brightness(1.06);
 }
 
 .dl-btn-warn {
@@ -192,7 +256,7 @@ input:focus-visible {
 
 .dl-btn-danger-solid {
   background: var(--red);
-  color: #410e0b;
+  color: var(--danger-ink);
   border-color: transparent;
   font-weight: 600;
 }
@@ -216,7 +280,7 @@ input:focus-visible {
 }
 
 .dl-input:hover {
-  border-color: #494c50;
+  border-color: var(--border-hover);
 }
 
 .dl-card {

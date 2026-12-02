@@ -97,7 +97,7 @@ fn read_capped_stream<R: Read>(mut reader: R, max_bytes: usize) -> Vec<u8> {
     out
 }
 
-fn read_tail_stream<R: Read>(mut reader: R, max_tail_bytes: usize) -> Vec<u8> {
+pub(crate) fn read_tail_stream<R: Read>(mut reader: R, max_tail_bytes: usize) -> Vec<u8> {
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
     while let Ok(n) = reader.read(&mut buf) {
@@ -657,4 +657,31 @@ pub(crate) fn unique_dest_path(dir: &Path, filename: &str) -> PathBuf {
         }
     }
     direct
+}
+
+pub(crate) fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if input.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }

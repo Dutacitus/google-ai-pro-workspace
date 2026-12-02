@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   CreditHistoryEntry,
+  QueueTargetTool,
   QuotaState,
   QuotaSyncStatus,
   RecentPromptEntry,
@@ -19,6 +20,7 @@ interface WorkspaceTabProps {
   creditHistory: CreditHistoryEntry[];
   recentPrompts: RecentPromptEntry[];
   storyboardItems: StoryboardItem[];
+  queueTargetTool?: QueueTargetTool;
   rawVideoCount: number;
   audioCount: number;
   outputCount: number;
@@ -61,6 +63,7 @@ export function WorkspaceTab({
   creditHistory,
   recentPrompts,
   storyboardItems,
+  queueTargetTool = 'flow',
   rawVideoCount,
   audioCount,
   outputCount,
@@ -391,36 +394,71 @@ export function WorkspaceTab({
             }}
             title={nextUndoneShot.text}
           >
-            🎬 #{nextUndoneIndex + 1}/{totalShots}: {nextUndoneShot.text.replace(/\s+/g, ' ')}
+            {queueTargetTool === 'flowmusic' ? '🎵' : '🎬'} #{nextUndoneIndex + 1}/{totalShots}:{' '}
+            {nextUndoneShot.text.replace(/\s+/g, ' ')}
           </span>
           <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-            <button
-              type="button"
-              disabled={isWorking}
-              onClick={(e) =>
-                onDispatchTextTo('flow', nextUndoneShot.text, {
-                  markStoryboardId: nextUndoneShot.id,
-                  autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                })
-              }
-              className="sp-btn sp-btn-solid"
-              title="直接将下一条分镜发往 Flow 并标记已完成"
-            >
-              ▶ 发 Flow
-            </button>
-            <button
-              type="button"
-              disabled={isWorking}
-              onClick={(e) =>
-                onDispatchTextTo('flowmusic', nextUndoneShot.text, {
-                  markStoryboardId: nextUndoneShot.id,
-                  autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                })
-              }
-              className="sp-btn sp-btn-primary"
-            >
-              Music
-            </button>
+            {queueTargetTool === 'flowmusic' ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={(e) =>
+                    onDispatchTextTo('flowmusic', nextUndoneShot.text, {
+                      markStoryboardId: nextUndoneShot.id,
+                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+                    })
+                  }
+                  className="sp-btn sp-btn-solid"
+                  title="直接将下一条分镜发往 Flow Music 并标记已完成"
+                >
+                  ▶ 发 Music
+                </button>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={(e) =>
+                    onDispatchTextTo('flow', nextUndoneShot.text, {
+                      markStoryboardId: nextUndoneShot.id,
+                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+                    })
+                  }
+                  className="sp-btn sp-btn-primary"
+                >
+                  Flow
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={(e) =>
+                    onDispatchTextTo('flow', nextUndoneShot.text, {
+                      markStoryboardId: nextUndoneShot.id,
+                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+                    })
+                  }
+                  className="sp-btn sp-btn-solid"
+                  title="直接将下一条分镜发往 Flow 并标记已完成"
+                >
+                  ▶ 发 Flow
+                </button>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={(e) =>
+                    onDispatchTextTo('flowmusic', nextUndoneShot.text, {
+                      markStoryboardId: nextUndoneShot.id,
+                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+                    })
+                  }
+                  className="sp-btn sp-btn-primary"
+                >
+                  Music
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onOpenStoryboardTab}

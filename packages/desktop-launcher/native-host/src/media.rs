@@ -1,17 +1,18 @@
 use crate::compose::{probe_audio_duration, probe_video_meta_opt};
 use crate::protocol::{
     DeleteArchivePayload, ListProjectMediaPayload, MediaMetaCacheEntry, NativeResponse,
-    ProjectMediaEntry, ReadArchivePayload, RecentDownloadCandidate, SyncMediaFilePayload,
-    MAX_META_CACHE_ENTRIES,
+    ProjectMediaEntry, ReadArchivePayload, ReadMediaChunkPayload, RecentDownloadCandidate,
+    SyncMediaFilePayload, MAX_AUDIO_PREVIEW_BYTES, MAX_MEDIA_CHUNK_BYTES, MAX_META_CACHE_ENTRIES,
 };
 use crate::util::{
-    append_diag_log, atomic_write_bytes, detect_media_kind, file_mtime_secs, find_ffprobe_bin,
-    find_matching_file_in_dir, load_app_settings, open_file_in_os, reveal_file_in_os,
-    sanitize_filename, sanitize_project, unique_dest_path, unique_tmp_path,
+    append_diag_log, atomic_write_bytes, detect_media_kind, encode_base64, file_mtime_secs,
+    find_ffprobe_bin, find_matching_file_in_dir, load_app_settings, open_file_in_os,
+    reveal_file_in_os, sanitize_filename, sanitize_project, unique_dest_path, unique_tmp_path,
     validate_existing_filename,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub(crate) fn handle_sync_media_file(
@@ -511,5 +512,95 @@ pub(crate) fn scan_recent_downloads_in(
     NativeResponse::ok_with_data(
         format!("扫描到 {} 个可导入下载素材", items.len()),
         serde_json::json!({ "items": items }),
+    )
+}
+
+fn audio_mime_for_filename(filename: &str) -> Option<&'static str> {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "mp3" => Some("audio/mpeg"),
+        "wav" => Some("audio/wav"),
+        "m4a" => Some("audio/mp4"),
+        "aac" => Some("audio/aac"),
+        "ogg" => Some("audio/ogg"),
+        "flac" => Some("audio/flac"),
+        "webm" => Some("audio/webm"),
+        _ => None,
+    }
+}
+
+pub(crate) fn handle_read_media_chunk(
+    archive_root: &Path,
+    downloads_ws_root: &Path,
+    payload: ReadMediaChunkPayload,
+) -> NativeResponse {
+    let Some(mime) = audio_mime_for_filename(&payload.filename) else {
+        return NativeResponse::err("仅支持音频文件内置试听（mp3 / wav / m4a / aac / ogg / flac）");
+    };
+
+    let (_, canon_file) = match find_safe_project_file(
+        archive_root,
+        downloads_ws_root,
+        &ReadArchivePayload {
+            project: payload.project,
+            filename: payload.filename,
+        },
+    ) {
+        Ok(found) => found,
+        Err(msg) => return NativeResponse::err(msg),
+    };
+
+    let mut file = match fs::File::open(&canon_file) {
+        Ok(f) => f,
+        Err(e) => return NativeResponse::err(format!("读取音频文件失败: {}", e)),
+    };
+    let total_bytes = match file.metadata() {
+        Ok(m) => m.len(),
+        Err(e) => return NativeResponse::err(format!("获取音频大小失败: {}", e)),
+    };
+    if total_bytes > MAX_AUDIO_PREVIEW_BYTES {
+        return NativeResponse::err("音频文件超过 25MB 内置试听上限，请点击打开外部播放器");
+    }
+
+    let offset = payload.offset_bytes.unwrap_or(0).min(total_bytes);
+    if offset > 0 {
+        if let Err(e) = file.seek(SeekFrom::Start(offset)) {
+            return NativeResponse::err(format!("定位音频读取偏移失败: {}", e));
+        }
+    }
+
+    let chunk_cap = payload
+        .chunk_bytes
+        .unwrap_or(MAX_MEDIA_CHUNK_BYTES)
+        .clamp(1024, MAX_MEDIA_CHUNK_BYTES);
+    let remaining = (total_bytes - offset) as usize;
+    let to_read = chunk_cap.min(remaining);
+    let mut buf = vec![0u8; to_read];
+    let mut read_total = 0usize;
+    while read_total < to_read {
+        match file.read(&mut buf[read_total..]) {
+            Ok(0) => break,
+            Ok(n) => read_total += n,
+            Err(e) => return NativeResponse::err(format!("读取音频分片失败: {}", e)),
+        }
+    }
+    buf.truncate(read_total);
+
+    let done = offset.saturating_add(read_total as u64) >= total_bytes;
+    let base64 = encode_base64(&buf);
+
+    NativeResponse::ok_with_data(
+        "已读取音频分片",
+        serde_json::json!({
+            "mimeType": mime,
+            "base64": base64,
+            "offsetBytes": offset,
+            "chunkLength": read_total,
+            "totalBytes": total_bytes,
+            "done": done
+        }),
     )
 }

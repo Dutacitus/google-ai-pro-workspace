@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptTemplate } from './types';
+import exampleTemplatesPack from '../../../docs/templates-pack.example.json';
 import {
   DEFAULT_PROMPT_TEMPLATES,
   DEFAULT_TOOLS,
@@ -24,6 +25,7 @@ import {
   formatBytes,
   formatDuration,
   hideProjectMedia,
+  inferQueueTargetTool,
   inferTemplateMediaType,
   inferTemplateOutputLang,
   mergeDefaultTemplates,
@@ -953,5 +955,47 @@ describe('backup v2, brief presets, per-project briefs, and standalone template 
       'custom-tpl-2'
     ]);
     expect(merged.templates[1].name).toBe('Updated Custom');
+  });
+
+  it('infers queue target tool from music vs video cues, validates themeMode in backups, and validates docs/templates-pack.example.json', () => {
+    expect(inferQueueTargetTool([])).toBe('flow');
+    expect(
+      inferQueueTargetTool([
+        '92 BPM lo-fi beats, warm electric piano chords, verse-chorus arrangement, no vocals',
+        '120 BPM upbeat city pop groove with synth bassline'
+      ])
+    ).toBe('flowmusic');
+    expect(
+      inferQueueTargetTool([
+        'Wide tracking shot 35mm camera pan across rain-slicked neon street',
+        'Close-up handheld dolly zoom onto wet visor reflection'
+      ])
+    ).toBe('flow');
+
+    const backupWithTheme = sanitizeImportedBackup({
+      version: 2,
+      themeMode: 'light'
+    });
+    expect(backupWithTheme?.themeMode).toBe('light');
+
+    const backupBadTheme = sanitizeImportedBackup({
+      version: 2,
+      themeMode: 'neon-pink'
+    });
+    expect(backupBadTheme?.themeMode).toBeUndefined();
+
+    const parsedPack = sanitizeStandaloneTemplates(exampleTemplatesPack);
+    expect(parsedPack).not.toBeNull();
+    expect(parsedPack?.length).toBeGreaterThanOrEqual(4);
+    for (const tpl of parsedPack ?? []) {
+      expect(tpl.content).not.toContain('{{^');
+      const rendered = renderTemplate(
+        tpl.content,
+        { topic: 'Neon Rain', style: '赛博霓虹', shotCount: 6, avoid: 'watermark' },
+        undefined,
+        { locale: tpl.outputLang ?? 'zh', mediaType: tpl.mediaType }
+      );
+      expect(rendered.length).toBeGreaterThan(20);
+    }
   });
 });

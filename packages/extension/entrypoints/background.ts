@@ -1,45 +1,41 @@
 import {
   ActionResult,
   applyCustomTools,
-  buildDefaultArchiveFilename,
-  buildDownloadSubpath,
-  classifyNonCreationPageHint,
   CreditHistoryEntry,
   CustomToolsState,
   ExtensionMessage,
   matchToolByUrl,
-  MediaSyncEvent,
   mergeToolConfigs,
   NativeActionResult,
   PageCompatibilityReport,
-  pushRecentPrompt,
   QuotaState,
-  QuotaSyncStatus,
-  RecentPromptEntry,
   recordDailyUsage,
   RemoteRulesConfig,
-  splitStoryboardPrompts,
-  StoryboardItem,
   ToolConfig,
   ToolId,
   UsageStats
 } from '@workspace/shared';
-import {
-  detectMediaDownloadSync,
-  extractProjectFromDownloadPath,
-  inferMediaToolFromTabs,
-  mayBeFlowSignedDownload
-} from '../adapters/download-matcher';
 import { syncRemoteRulesWithDeps } from '../adapters/remote-rules-sync';
-import { pickBestToolTab } from '../adapters/tab-picker';
-
-const NATIVE_HOST_NAME = 'ai.workspace.native_host';
-const CONTEXT_MENU_ROOT_ID = 'gaw-root';
-const CONTEXT_MENU_TO_DRAFT = 'gaw-to-draft';
-const CONTEXT_MENU_TO_STORYBOARD = 'gaw-to-storyboard';
-const CONTEXT_MENU_ARCHIVE_NOW = 'gaw-archive-now';
-const CONTEXT_MENU_SEP_1 = 'gaw-sep-1';
-const CONTEXT_MENU_SEND_PREFIX = 'gaw-send:';
+import { registerContextMenuClickHandler, setupContextMenu } from '../background/context-menus';
+import { registerDownloadListeners } from '../background/download-tracker';
+import {
+  cancelActiveCompose,
+  forwardNativeMessage,
+  NATIVE_HOST_NAME,
+  startStreamingCompose
+} from '../background/native-bridge';
+import {
+  dispatchPromptToTool,
+  findExistingToolTab,
+  openOrFocusTool,
+  reinstateOpenToolTabs,
+  sendTabMessageWithHeal
+} from '../background/prompt-dispatcher';
+import {
+  createQuotaSnapshotSyncer,
+  QUOTA_SYNC_ALARM_NAME,
+  SnapshotSyncResponse
+} from '../background/quota-sync';
 
 const ALLOWED_CHROME_URLS = new Set([
   'chrome://extensions/shortcuts',
@@ -63,101 +59,27 @@ function enqueueStorageOp(task: () => Promise<void>): Promise<void> {
   return next;
 }
 
-function classifyNativeSyncError(errorMessage: string): QuotaSyncStatus['state'] {
-  const lower = errorMessage.toLowerCase();
-  if (
-    lower.includes('not found') ||
-    lower.includes('specified native messaging host') ||
-    lower.includes('forbidden') ||
-    lower.includes('access to the specified')
-  ) {
-    return 'unbound';
-  }
-  return 'failed';
-}
-
-let snapshotSyncTimer: ReturnType<typeof setTimeout> | undefined;
-function scheduleNativeSnapshotSync() {
-  if (snapshotSyncTimer) clearTimeout(snapshotSyncTimer);
-  snapshotSyncTimer = setTimeout(async () => {
-    try {
-      const { quotas = {}, usage = {} } = await chrome.storage.local.get(['quotas', 'usage']);
-      chrome.runtime.sendNativeMessage(
-        NATIVE_HOST_NAME,
-        {
-          action: 'SYNC_QUOTA_SNAPSHOT',
-          payload: { quotas, usage }
-        },
-        (
-          resp:
-            | NativeActionResult<{ profileId?: string; updatedAt?: number; code?: string }>
-            | undefined
-        ) => {
-          const lastErr = chrome.runtime.lastError;
-          const now = Date.now();
-          void enqueueStorageOp(async () => {
-            const stored = await chrome.storage.local.get('quotaSyncStatus');
-            const prev = stored.quotaSyncStatus as QuotaSyncStatus | undefined;
-            const prevSuccess = prev?.lastSuccessAt;
-
-            let nextStatus: QuotaSyncStatus;
-            if (lastErr) {
-              const msg = lastErr.message || '原生通道通信失败';
-              nextStatus = {
-                state: classifyNativeSyncError(msg),
-                lastAttemptAt: now,
-                lastSuccessAt: prevSuccess,
-                profileId: prev?.profileId,
-                message: msg
-              };
-            } else if (resp?.ok) {
-              nextStatus = {
-                state: 'synced',
-                lastAttemptAt: now,
-                lastSuccessAt: now,
-                profileId: resp.data?.profileId ?? prev?.profileId,
-                message: resp.message
-              };
-            } else if (resp?.data?.code === 'UNKNOWN_PROFILE') {
-              nextStatus = {
-                state: 'unidentified',
-                lastAttemptAt: now,
-                lastSuccessAt: prevSuccess,
-                profileId: prev?.profileId,
-                message: resp.message
-              };
-            } else {
-              nextStatus = {
-                state: 'failed',
-                lastAttemptAt: now,
-                lastSuccessAt: prevSuccess,
-                profileId: prev?.profileId,
-                message: resp?.message || '同步工作区快照失败'
-              };
-            }
-            await chrome.storage.local.set({ quotaSyncStatus: nextStatus });
-          });
-        }
-      );
-    } catch (err) {
-      const now = Date.now();
-      const msg = err instanceof Error ? err.message : String(err);
-      void enqueueStorageOp(async () => {
-        const stored = await chrome.storage.local.get('quotaSyncStatus');
-        const prev = stored.quotaSyncStatus as QuotaSyncStatus | undefined;
-        await chrome.storage.local.set({
-          quotaSyncStatus: {
-            state: classifyNativeSyncError(msg),
-            lastAttemptAt: now,
-            lastSuccessAt: prev?.lastSuccessAt,
-            profileId: prev?.profileId,
-            message: msg
-          } satisfies QuotaSyncStatus
-        });
-      });
-    }
-  }, 1500);
-}
+const quotaSyncer = createQuotaSnapshotSyncer({
+  storageLocalGet: (keys) => chrome.storage.local.get(keys),
+  storageLocalSet: (items) => chrome.storage.local.set(items),
+  storageSessionGet: (keys) => chrome.storage.session?.get(keys),
+  storageSessionSet: (items) => chrome.storage.session?.set(items),
+  storageSessionRemove: (keys) => chrome.storage.session?.remove(keys),
+  createAlarm: (name, info) => chrome.alarms?.create?.(name, info),
+  clearAlarm: (name) => {
+    void chrome.alarms?.clear?.(name);
+  },
+  sendNative: (payload, cb) => {
+    chrome.runtime.sendNativeMessage(
+      NATIVE_HOST_NAME,
+      payload,
+      (resp: SnapshotSyncResponse | undefined) => {
+        cb(resp, chrome.runtime.lastError?.message);
+      }
+    );
+  },
+  enqueueStorageOp
+});
 
 async function getTools(includeDisabled = false): Promise<ToolConfig[]> {
   const { remoteRules, customToolsState } = await chrome.storage.local.get([
@@ -182,14 +104,6 @@ async function syncRemoteRules(overrideUrl?: string): Promise<ActionResult> {
     },
     overrideUrl
   );
-}
-
-async function findExistingToolTab(target: ToolConfig): Promise<chrome.tabs.Tab | undefined> {
-  const [currentTabs, allTabs] = await Promise.all([
-    chrome.tabs.query({ currentWindow: true }),
-    chrome.tabs.query({})
-  ]);
-  return pickBestToolTab(target, currentTabs, allTabs);
 }
 
 async function openAllEnabledTools(): Promise<ActionResult> {
@@ -238,462 +152,32 @@ function flashActionBadge(text: string, color: string) {
   chrome.alarms?.create?.('clear-action-badge', { delayInMinutes: 0.1 });
 }
 
-async function openOrFocusToolWithInfo(
-  target: ToolConfig
-): Promise<{ tab: chrome.tabs.Tab; created: boolean }> {
-  const existing = await findExistingToolTab(target);
-  if (existing?.id) {
-    if (existing.windowId !== undefined) {
-      await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
-    }
-    const tab = (await chrome.tabs.update(existing.id, { active: true })) ?? existing;
-    return { tab, created: false };
-  }
-  const tab = await chrome.tabs.create({ url: target.defaultUrl, active: true });
-  return { tab, created: true };
-}
-
-async function openOrFocusTool(target: ToolConfig): Promise<chrome.tabs.Tab> {
-  const { tab } = await openOrFocusToolWithInfo(target);
-  return tab;
-}
-
-function waitForTabComplete(tabId: number, timeoutMs = 15000): Promise<void> {
-  return new Promise((resolve) => {
-    let settled = false;
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-    };
-
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve();
-    };
-
-    const onUpdated = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
-      if (id === tabId && info.status === 'complete') finish();
-    };
-    const onRemoved = (id: number) => {
-      if (id === tabId) finish();
-    };
-
-    const timer = setTimeout(finish, timeoutMs);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-
-    chrome.tabs.get(tabId, (tab) => {
-      if (chrome.runtime.lastError || !tab || tab.status === 'complete') {
-        finish();
-      }
-    });
-  });
-}
-
-async function injectContentScript(tabId: number): Promise<boolean> {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ['content-scripts/content.js']
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function reinstateOpenToolTabs(): Promise<void> {
-  try {
-    const tools = await getTools(true);
-    const tabs = await chrome.tabs.query({});
-    const targets = tabs.filter(
-      (t) => t.id !== undefined && Boolean(matchToolByUrl(tools, t.url))
-    );
-    await Promise.allSettled(targets.map((t) => injectContentScript(t.id!)));
-  } catch {
-    // 忽略关闭中的标签页或受限页面异常
-  }
-}
-
-/** 带自愈注入与重试的跨标签页消息发送，避免扩展重载或 SPA 尚未挂载时报错 */
-async function sendTabMessageWithHeal<T = ActionResult>(
-  tabId: number,
-  msg: ExtensionMessage,
-  maxRetries = 8,
-  retryDelayMs = 450
-): Promise<T | null> {
-  let triedInject = false;
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      const tab = await chrome.tabs.get(tabId).catch(() => null);
-      if (tab?.url?.startsWith('https://accounts.google.com')) {
-        return {
-          ok: false,
-          message: '请先在打开的页面完成 Google 账号登录'
-        } as unknown as T;
-      }
-      const resp = (await chrome.tabs.sendMessage(tabId, msg)) as T | undefined;
-      if (resp !== undefined) return resp;
-    } catch {
-      if (!triedInject) {
-        triedInject = true;
-        await injectContentScript(tabId);
-        await new Promise((r) => setTimeout(r, 250));
-        continue;
-      }
-    }
-    await new Promise((r) => setTimeout(r, retryDelayMs));
-  }
-  return null;
-}
-
-async function dispatchPromptToTool(
-  targetToolId: ToolId,
-  text: string,
-  autoSubmit = false
-): Promise<ActionResult> {
-  const tools = await getTools(true);
-  const target = tools.find((t) => t.id === targetToolId);
-  if (!target) {
-    return { ok: false, message: '未找到目标工具配置' };
-  }
-  if (text.trim()) {
-    await enqueueStorageOp(async () => {
-      const res = await chrome.storage.local.get('recentPrompts');
-      const existing = (res.recentPrompts as RecentPromptEntry[] | undefined) ?? [];
-      const nextRecent = pushRecentPrompt(existing, text, target.id, 10);
-      await chrome.storage.local.set({
-        lastDispatchedToolId: target.id,
-        recentPrompts: nextRecent
-      });
-    });
-  }
-  const { tab, created } = await openOrFocusToolWithInfo(target);
-  if (!tab.id) {
-    return { ok: false, code: 'TAB_NOT_READY', message: '无法打开目标标签页' };
-  }
-  await waitForTabComplete(tab.id);
-  const latestTab = await chrome.tabs.get(tab.id).catch(() => tab);
-  const tabUrl = latestTab.url || tab.url || '';
-
-  const loginHint = classifyNonCreationPageHint(target.id, tabUrl);
-  if (tabUrl.startsWith('https://accounts.google.com') && loginHint) {
-    return { ok: false, code: 'LOGIN_REQUIRED', message: loginHint };
-  }
-
-  if (!created) {
-    const preflight = await sendTabMessageWithHeal<NativeActionResult<PageCompatibilityReport>>(
-      tab.id,
-      { type: 'INSPECT_PAGE_COMPAT' },
-      2,
-      200
-    );
-    if (preflight?.ok && preflight.data?.contentScriptAlive && !preflight.data.bestInputSummary) {
-      if (preflight.data.diagnosis.includes('尚未完成登录')) {
-        return { ok: false, code: 'LOGIN_REQUIRED', message: preflight.data.diagnosis };
-      }
-      const pageHint = classifyNonCreationPageHint(target.id, preflight.data.url || tabUrl);
-      if (pageHint) {
-        return { ok: false, code: 'NO_INPUT_ON_PAGE', message: pageHint };
-      }
-    }
-  }
-
-  const result = await sendTabMessageWithHeal<ActionResult>(
-    tab.id,
-    {
-      type: 'FILL_PROMPT',
-      payload: { text, autoSubmit, waitTimeoutMs: created ? 12000 : 8000 }
-    },
-    8,
-    450
-  );
-  if (!result) {
-    return { ok: false, code: 'TAB_NOT_READY', message: '页面暂未就绪，请确认已打开目标工具页' };
-  }
-  if (!result.ok) {
-    const afterTab = await chrome.tabs.get(tab.id).catch(() => latestTab);
-    const afterUrl = afterTab.url || tabUrl;
-    const hint = classifyNonCreationPageHint(target.id, afterUrl);
-    if (result.message.includes('登录')) {
-      return { ok: false, code: 'LOGIN_REQUIRED', message: hint || result.message };
-    }
-    return {
-      ok: false,
-      code: 'NO_INPUT_ON_PAGE',
-      message: hint && !result.message.includes('Flow 当前') ? hint : result.message
-    };
-  }
-  return result;
-}
-
-let contextMenuQueue: Promise<void> = Promise.resolve();
-function setupContextMenu(): Promise<void> {
-  const next = contextMenuQueue.then(
-    async () => {
-      await new Promise<void>((resolve) => {
-        chrome.contextMenus.removeAll(() => {
-          void chrome.runtime.lastError;
-          resolve();
-        });
-      });
-
-      const createItem = (opts: chrome.contextMenus.CreateProperties) => {
-        chrome.contextMenus.create(opts, () => {
-          void chrome.runtime.lastError;
-        });
-      };
-
-      createItem({
-        id: CONTEXT_MENU_ROOT_ID,
-        title: 'Google AI 工作台',
-        contexts: ['selection']
-      });
-      createItem({
-        id: CONTEXT_MENU_TO_DRAFT,
-        parentId: CONTEXT_MENU_ROOT_ID,
-        title: '📥 放入中转站',
-        contexts: ['selection']
-      });
-      createItem({
-        id: CONTEXT_MENU_TO_STORYBOARD,
-        parentId: CONTEXT_MENU_ROOT_ID,
-        title: '🎬 拆分为分镜队列',
-        contexts: ['selection']
-      });
-      createItem({
-        id: CONTEXT_MENU_ARCHIVE_NOW,
-        parentId: CONTEXT_MENU_ROOT_ID,
-        title: '💾 归档到当前项目',
-        contexts: ['selection']
-      });
-      createItem({
-        id: CONTEXT_MENU_SEP_1,
-        parentId: CONTEXT_MENU_ROOT_ID,
-        type: 'separator',
-        contexts: ['selection']
-      });
-
-      const tools = await getTools(false);
-      for (const tool of tools) {
-        if (tool.supportsPromptDispatch === false) continue;
-        createItem({
-          id: `${CONTEXT_MENU_SEND_PREFIX}${tool.id}`,
-          parentId: CONTEXT_MENU_ROOT_ID,
-          title: `↗ 直接发给 ${tool.name}`,
-          contexts: ['selection']
-        });
-      }
-    },
-    () => {}
-  );
-  contextMenuQueue = next.catch(() => {});
-  return next;
-}
-
-interface PendingDownloadRecord {
-  project: string;
-  toolId: string;
-  at: number;
-}
-
-const PENDING_DOWNLOAD_STORAGE_KEY = 'pendingMediaDownloads';
-const PENDING_DOWNLOAD_TTL_MS = 2 * 60 * 60 * 1000;
-const pendingMediaDownloads = new Map<number, PendingDownloadRecord>();
-let pendingDlQueue: Promise<void> = Promise.resolve();
-
-function enqueuePendingDlOp(task: () => Promise<void>): Promise<void> {
-  const next = pendingDlQueue.then(task, task);
-  pendingDlQueue = next.catch(() => {});
-  return next;
-}
-
-function prunePendingDownloadsMap(
-  raw: Record<string, PendingDownloadRecord> | undefined,
-  now = Date.now()
-): Record<string, PendingDownloadRecord> {
-  const entries = Object.entries(raw ?? {})
-    .filter(([, rec]) => rec && typeof rec.at === 'number' && now - rec.at < PENDING_DOWNLOAD_TTL_MS)
-    .sort((a, b) => b[1].at - a[1].at)
-    .slice(0, 100);
-  return Object.fromEntries(entries);
-}
-
-async function savePendingDownload(
-  downloadId: number,
-  info: { project: string; toolId: string }
-): Promise<void> {
-  const record: PendingDownloadRecord = { ...info, at: Date.now() };
-  pendingMediaDownloads.set(downloadId, record);
-  await enqueuePendingDlOp(async () => {
-    try {
-      const res = await chrome.storage.session?.get(PENDING_DOWNLOAD_STORAGE_KEY);
-      const map = prunePendingDownloadsMap(
-        res?.[PENDING_DOWNLOAD_STORAGE_KEY] as Record<string, PendingDownloadRecord> | undefined
-      );
-      map[String(downloadId)] = record;
-      await chrome.storage.session?.set({
-        [PENDING_DOWNLOAD_STORAGE_KEY]: prunePendingDownloadsMap(map)
-      });
-    } catch {
-      // 忽略旧环境不支持 session storage 的情况
-    }
-  });
-}
-
-async function takePendingDownload(downloadId: number): Promise<PendingDownloadRecord | undefined> {
-  const fromMem = pendingMediaDownloads.get(downloadId);
-  pendingMediaDownloads.delete(downloadId);
-  let fromSession: PendingDownloadRecord | undefined;
-  await enqueuePendingDlOp(async () => {
-    try {
-      const res = await chrome.storage.session?.get(PENDING_DOWNLOAD_STORAGE_KEY);
-      const map = prunePendingDownloadsMap(
-        res?.[PENDING_DOWNLOAD_STORAGE_KEY] as Record<string, PendingDownloadRecord> | undefined
-      );
-      fromSession = map[String(downloadId)];
-      delete map[String(downloadId)];
-      await chrome.storage.session?.set({ [PENDING_DOWNLOAD_STORAGE_KEY]: map });
-    } catch {
-      // 忽略异常
-    }
-  });
-  return fromMem ?? fromSession;
-}
-
-function forwardNativeMessage(payload: Record<string, unknown>, sendResponse: (r: unknown) => void) {
-  try {
-    chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, payload, (response) => {
-      if (chrome.runtime.lastError) {
-        sendResponse({
-          ok: false,
-          message: `原生通道未绑定：${chrome.runtime.lastError.message}`
-        });
-      } else {
-        sendResponse(response ?? { ok: false, message: '原生宿主返回空响应' });
-      }
-    });
-  } catch (err) {
-    sendResponse({
-      ok: false,
-      message: `调用原生通道异常：${String(err)}`
-    });
-  }
-}
-
 export default defineBackground(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
-  void setupContextMenu();
+  void setupContextMenu(getTools);
+  void quotaSyncer.flushPendingIfNeeded();
+
   chrome.runtime.onInstalled.addListener(() => {
-    void setupContextMenu();
-    void reinstateOpenToolTabs();
+    void setupContextMenu(getTools);
+    void reinstateOpenToolTabs(getTools);
   });
   chrome.runtime.onStartup?.addListener?.(() => {
-    void reinstateOpenToolTabs();
+    void reinstateOpenToolTabs(getTools);
+    void quotaSyncer.flushPendingIfNeeded();
   });
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.remoteRules || changes.customToolsState) {
-      void setupContextMenu();
+      void setupContextMenu(getTools);
     }
   });
 
-  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-    const selected = info.selectionText?.trim();
-    if (!selected) return;
-    const menuId = String(info.menuItemId);
-
-    if (menuId === CONTEXT_MENU_TO_DRAFT) {
-      await chrome.storage.local.set({
-        draftPrompt: selected,
-        draftUpdatedAt: Date.now(),
-        pendingSidepanelTab: 'workspace'
-      });
-      if (tab?.windowId !== undefined) {
-        chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-      }
-      flashActionBadge('✓', '#4285f4');
-      return;
-    }
-
-    if (menuId === CONTEXT_MENU_TO_STORYBOARD) {
-      const parts = splitStoryboardPrompts(selected);
-      const chunks = parts.length > 0 ? parts : [selected];
-      const items: StoryboardItem[] = chunks.map((text, idx) => ({
-        id: `sb-${Date.now()}-${idx}`,
-        text,
-        done: false
-      }));
-      const { currentProject, storyboardByProject } = await chrome.storage.local.get([
-        'currentProject',
-        'storyboardByProject'
-      ]);
-      const proj =
-        typeof currentProject === 'string' && currentProject.trim()
-          ? currentProject.trim()
-          : '默认项目';
-      const prevMap =
-        (storyboardByProject as Record<string, StoryboardItem[]> | undefined) ?? {};
-      await chrome.storage.local.set({
-        draftPrompt: selected,
-        draftUpdatedAt: Date.now(),
-        storyboardItems: items,
-        storyboardByProject: { ...prevMap, [proj]: items },
-        pendingSidepanelTab: 'storyboard'
-      });
-      if (tab?.windowId !== undefined) {
-        chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-      }
-      flashActionBadge(`${items.length}`, '#4285f4');
-      return;
-    }
-
-    if (menuId === CONTEXT_MENU_ARCHIVE_NOW) {
-      const { currentProject } = await chrome.storage.local.get('currentProject');
-      const projectName =
-        typeof currentProject === 'string' && currentProject.trim()
-          ? currentProject.trim()
-          : '默认项目';
-      const filename = buildDefaultArchiveFilename(selected, null);
-      chrome.runtime.sendNativeMessage(
-        NATIVE_HOST_NAME,
-        {
-          action: 'ARCHIVE_TEXT',
-          payload: { project: projectName, filename, content: selected }
-        },
-        (resp: NativeActionResult | undefined) => {
-          const ok = !chrome.runtime.lastError && Boolean(resp?.ok);
-          const msg = chrome.runtime.lastError
-            ? `归档失败：${chrome.runtime.lastError.message}`
-            : resp?.message || (ok ? `已归档至「${projectName}」` : '归档失败');
-          flashActionBadge(ok ? '✓' : '!', ok ? '#34a853' : '#ea4335');
-          chrome.storage.local.set({
-            lastBackgroundToast: { message: msg, isError: !ok, at: Date.now() },
-            ...(ok ? { archivesUpdatedAt: Date.now() } : {})
-          });
-        }
-      );
-      return;
-    }
-
-    if (menuId.startsWith(CONTEXT_MENU_SEND_PREFIX)) {
-      const targetToolId = menuId.slice(CONTEXT_MENU_SEND_PREFIX.length) as ToolId;
-      const res = await dispatchPromptToTool(targetToolId, selected, false);
-      flashActionBadge(res.ok ? '✓' : '!', res.ok ? '#34a853' : '#ea4335');
-      if (!res.ok) {
-        await chrome.storage.local.set({
-          draftPrompt: selected,
-          draftUpdatedAt: Date.now(),
-          lastBackgroundToast: { message: res.message, isError: true, at: Date.now() }
-        });
-      }
-    }
-  });
+  registerContextMenuClickHandler(
+    (toolId, text, autoSubmit = false) =>
+      dispatchPromptToTool(toolId, text, autoSubmit, getTools, enqueueStorageOp),
+    flashActionBadge
+  );
 
   chrome.commands.onCommand.addListener(async (command) => {
     if (command === 'open-all-tools') {
@@ -709,108 +193,17 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-    const syncMatched = detectMediaDownloadSync(item);
-    const needTabCheck = !syncMatched && mayBeFlowSignedDownload(item);
-    if (!syncMatched && !needTabCheck) return false;
+  registerDownloadListeners(flashActionBadge);
 
-    (async () => {
-      try {
-        let toolId = syncMatched;
-        if (!toolId && needTabCheck) {
-          const [[activeTab], allTabs] = await Promise.all([
-            chrome.tabs.query({ active: true, lastFocusedWindow: true }),
-            chrome.tabs.query({})
-          ]);
-          toolId = inferMediaToolFromTabs(item, activeTab, allTabs);
-        }
-        if (!toolId) {
-          suggest();
-          return;
-        }
-
-        const { currentProject, autoOrganizeDownloads } = await chrome.storage.local.get([
-          'currentProject',
-          'autoOrganizeDownloads'
-        ]);
-        if (autoOrganizeDownloads === false) {
-          suggest();
-          return;
-        }
-        const projectName =
-          typeof currentProject === 'string' && currentProject.trim()
-            ? currentProject.trim()
-            : '默认项目';
-        await savePendingDownload(item.id, { project: projectName, toolId });
-        suggest({
-          filename: buildDownloadSubpath(projectName, toolId, item.filename),
-          conflictAction: 'uniquify'
-        });
-      } catch {
-        suggest();
-      }
-    })();
-
-    return true;
-  });
-
-  chrome.downloads.onChanged.addListener((delta) => {
-    if (delta.state?.current === 'interrupted') {
-      void takePendingDownload(delta.id);
-      return;
-    }
-    if (delta.state?.current !== 'complete') return;
-
-    (async () => {
-      try {
-        const tracked = await takePendingDownload(delta.id);
-        const [item] = await chrome.downloads.search({ id: delta.id });
-        if (!item?.filename) return;
-        const fromPath = extractProjectFromDownloadPath(item.filename);
-        if (!tracked && !fromPath) return;
-
-        const project = tracked?.project || fromPath || '默认项目';
-        const fallbackFilename = item.filename.replace(/\\/g, '/').split('/').pop() || 'media';
-        chrome.runtime.sendNativeMessage(
-          NATIVE_HOST_NAME,
-          {
-            action: 'SYNC_MEDIA_FILE',
-            payload: { sourcePath: item.filename, project }
-          },
-          (resp: NativeActionResult<{ filename?: string }> | undefined) => {
-            const err = chrome.runtime.lastError;
-            const ok = !err && Boolean(resp?.ok);
-            const filename = resp?.data?.filename || fallbackFilename;
-            const message = err
-              ? `归集失败（${err.message}）`
-              : resp?.message || (ok ? `已归集 ${filename}` : '素材归集失败');
-            const event: MediaSyncEvent = {
-              ok,
-              project,
-              filename,
-              message,
-              at: Date.now()
-            };
-            flashActionBadge(ok ? '✓' : '!', ok ? '#34a853' : '#ea4335');
-            chrome.storage.local.set({
-              mediaUpdatedAt: Date.now(),
-              lastMediaSync: event
-            });
-          }
-        );
-      } catch {
-        // 忽略后台下载查询或原生通道未绑定时的错误
-      }
-    })();
-  });
-
-  syncRemoteRules();
+  void syncRemoteRules();
   chrome.alarms.create('sync-rules', { periodInMinutes: 360 });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'sync-rules') {
       void syncRemoteRules();
     } else if (alarm.name === 'clear-action-badge') {
       chrome.action.setBadgeText({ text: '' }).catch(() => {});
+    } else if (alarm.name === QUOTA_SYNC_ALARM_NAME) {
+      void quotaSyncer.flushPendingIfNeeded();
     }
   });
 
@@ -818,7 +211,7 @@ export default defineBackground(() => {
     if (msg.type === 'SWITCH_TOOL') {
       getTools(true).then((tools) => {
         const target = tools.find((t) => t.id === msg.payload.toolId);
-        if (target) openOrFocusTool(target);
+        if (target) void openOrFocusTool(target);
       });
       return false;
     }
@@ -869,7 +262,7 @@ export default defineBackground(() => {
         }
 
         await chrome.storage.local.set(updates);
-        scheduleNativeSnapshotSync();
+        quotaSyncer.scheduleSync();
       });
       return false;
     }
@@ -880,7 +273,7 @@ export default defineBackground(() => {
         const usage = (res.usage as Record<string, UsageStats> | undefined) ?? {};
         usage[msg.payload.toolId] = recordDailyUsage(usage[msg.payload.toolId]);
         await chrome.storage.local.set({ usage });
-        scheduleNativeSnapshotSync();
+        quotaSyncer.scheduleSync();
       });
       return false;
     }
@@ -1090,7 +483,9 @@ export default defineBackground(() => {
       dispatchPromptToTool(
         msg.payload.targetToolId,
         msg.payload.text,
-        Boolean(msg.payload.autoSubmit)
+        Boolean(msg.payload.autoSubmit),
+        getTools,
+        enqueueStorageOp
       ).then(sendResponse);
       return true;
     }
@@ -1148,10 +543,49 @@ export default defineBackground(() => {
     }
 
     if (msg.type === 'NATIVE_COMPOSE_VIDEO') {
-      forwardNativeMessage(
-        { action: 'COMPOSE_PROJECT_VIDEO', payload: msg.payload },
-        sendResponse
-      );
+      if (msg.payload.streamProgress) {
+        startStreamingCompose(
+          'COMPOSE_PROJECT_VIDEO',
+          msg.payload as unknown as Record<string, unknown>,
+          sendResponse
+        );
+      } else {
+        forwardNativeMessage(
+          { action: 'COMPOSE_PROJECT_VIDEO', payload: msg.payload },
+          sendResponse
+        );
+      }
+      return true;
+    }
+
+    if (msg.type === 'NATIVE_COMPOSE_IMAGE_VIDEO') {
+      if (msg.payload.streamProgress) {
+        startStreamingCompose(
+          'COMPOSE_IMAGE_VIDEO',
+          msg.payload as unknown as Record<string, unknown>,
+          sendResponse
+        );
+      } else {
+        forwardNativeMessage(
+          { action: 'COMPOSE_IMAGE_VIDEO', payload: msg.payload },
+          sendResponse
+        );
+      }
+      return true;
+    }
+
+    if (msg.type === 'NATIVE_CANCEL_COMPOSE') {
+      sendResponse(cancelActiveCompose());
+      return false;
+    }
+
+    if (msg.type === 'NATIVE_READ_MEDIA_CHUNK') {
+      forwardNativeMessage({ action: 'READ_MEDIA_CHUNK', payload: msg.payload }, sendResponse);
+      return true;
+    }
+
+    if (msg.type === 'NATIVE_PROCESS_AUDIO') {
+      forwardNativeMessage({ action: 'PROCESS_AUDIO', payload: msg.payload }, sendResponse);
       return true;
     }
 
@@ -1192,14 +626,6 @@ export default defineBackground(() => {
     if (msg.type === 'NATIVE_EXPORT_COLAB_NOTEBOOK') {
       forwardNativeMessage(
         { action: 'EXPORT_COLAB_NOTEBOOK', payload: msg.payload ?? {} },
-        sendResponse
-      );
-      return true;
-    }
-
-    if (msg.type === 'NATIVE_COMPOSE_IMAGE_VIDEO') {
-      forwardNativeMessage(
-        { action: 'COMPOSE_IMAGE_VIDEO', payload: msg.payload },
         sendResponse
       );
       return true;

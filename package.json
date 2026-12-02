@@ -9,6 +9,7 @@
   "scripts": {
     "dev:ext": "pnpm --filter @workspace/extension dev",
     "build:ext": "pnpm --filter @workspace/extension build",
+    "smoke:ext": "node scripts/smoke-check-extension.mjs",
     "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
     "prepare:sidecar:release": "node scripts/prepare-sidecar.mjs --release",
     "dev:desktop": "pnpm build:ext && pnpm prepare:sidecar && pnpm --filter @workspace/desktop-launcher tauri dev",

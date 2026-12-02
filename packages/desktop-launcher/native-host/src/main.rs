@@ -10,21 +10,25 @@ use archive::{
     handle_get_storage_status, handle_list_archives, handle_open_archive_dir,
     handle_read_archive, handle_set_storage_settings,
 };
-use compose::{handle_compose_image_video, handle_compose_project_video};
+use compose::{
+    handle_compose_image_video_with_progress, handle_compose_project_video_with_progress,
+    handle_process_audio, CancelCheck, ProgressCallback,
+};
 use media::{
-    handle_list_project_media, handle_open_archive_file, handle_reveal_archive_file,
-    handle_sync_media_file, scan_recent_downloads_in,
+    handle_list_project_media, handle_open_archive_file, handle_read_media_chunk,
+    handle_reveal_archive_file, handle_sync_media_file, scan_recent_downloads_in,
 };
 use protocol::{
     read_message_from, write_message_to, ArchivePayload, ComposeImageVideoPayload,
     ComposeVideoPayload, DeleteArchivePayload, ExportColabPayload, ListArchivesPayload,
     ListProjectMediaPayload, NativeRequest, NativeResponse, OpenArchiveDirPayload,
-    ReadArchivePayload, ScanRecentDownloadsPayload, SetStorageSettingsPayload,
-    SyncMediaFilePayload, SyncSnapshotPayload,
+    ProcessAudioPayload, ReadArchivePayload, ReadMediaChunkPayload, ScanRecentDownloadsPayload,
+    SetStorageSettingsPayload, SyncMediaFilePayload, SyncSnapshotPayload,
 };
 use quota::{detect_profile_id_from_parent, handle_sync_quota_snapshot};
 use std::io;
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::UNIX_EPOCH;
 use util::{
     default_app_data_root, default_downloads_workspace_root, home_dir, resolve_active_archive_root,
@@ -159,11 +163,13 @@ fn dispatch_request(
         }
         "COMPOSE_PROJECT_VIDEO" => {
             match req.payload.map(serde_json::from_value::<ComposeVideoPayload>) {
-                Some(Ok(p)) => handle_compose_project_video(
+                Some(Ok(p)) => handle_compose_project_video_with_progress(
                     archive_root,
                     &default_downloads_workspace_root(),
                     app_data_root,
                     p,
+                    None,
+                    None,
                 ),
                 Some(Err(e)) => NativeResponse::err(format!("视频合成参数无效: {}", e)),
                 None => NativeResponse::err("缺少合成参数"),
@@ -174,16 +180,42 @@ fn dispatch_request(
                 .payload
                 .map(serde_json::from_value::<ComposeImageVideoPayload>)
             {
-                Some(Ok(p)) => handle_compose_image_video(
+                Some(Ok(p)) => handle_compose_image_video_with_progress(
                     archive_root,
                     &default_downloads_workspace_root(),
                     app_data_root,
                     p,
+                    None,
+                    None,
                 ),
                 Some(Err(e)) => NativeResponse::err(format!("图文合成参数无效: {}", e)),
                 None => NativeResponse::err("缺少图文合成参数"),
             }
         }
+        "READ_MEDIA_CHUNK" => {
+            match req.payload.map(serde_json::from_value::<ReadMediaChunkPayload>) {
+                Some(Ok(p)) => handle_read_media_chunk(
+                    archive_root,
+                    &default_downloads_workspace_root(),
+                    p,
+                ),
+                Some(Err(e)) => NativeResponse::err(format!("读取音频分片参数无效: {}", e)),
+                None => NativeResponse::err("缺少音频分片参数"),
+            }
+        }
+        "PROCESS_AUDIO" => {
+            match req.payload.map(serde_json::from_value::<ProcessAudioPayload>) {
+                Some(Ok(p)) => handle_process_audio(
+                    archive_root,
+                    &default_downloads_workspace_root(),
+                    app_data_root,
+                    p,
+                ),
+                Some(Err(e)) => NativeResponse::err(format!("音频处理参数无效: {}", e)),
+                None => NativeResponse::err("缺少音频处理参数"),
+            }
+        }
+        "CANCEL_COMPOSE" => NativeResponse::ok("当前无进行中的合成任务"),
         "EXPORT_COLAB_NOTEBOOK" => {
             let p = req
                 .payload
@@ -206,20 +238,124 @@ fn dispatch_request(
     }
 }
 
+fn is_cancel_message(raw: &str) -> bool {
+    serde_json::from_str::<NativeRequest>(raw)
+        .map(|r| r.action == "CANCEL_COMPOSE")
+        .unwrap_or(false)
+}
+
+fn try_handle_streaming_compose(
+    raw: &str,
+    archive_root: &Path,
+    app_data_root: &Path,
+    should_cancel: CancelCheck<'_>,
+    on_progress: ProgressCallback<'_>,
+) -> Option<NativeResponse> {
+    let req = serde_json::from_str::<NativeRequest>(raw).ok()?;
+    match req.action.as_str() {
+        "COMPOSE_PROJECT_VIDEO" => {
+            let p = serde_json::from_value::<ComposeVideoPayload>(req.payload?).ok()?;
+            if !p.stream_progress.unwrap_or(false) {
+                return None;
+            }
+            Some(handle_compose_project_video_with_progress(
+                archive_root,
+                &default_downloads_workspace_root(),
+                app_data_root,
+                p,
+                Some(should_cancel),
+                Some(on_progress),
+            ))
+        }
+        "COMPOSE_IMAGE_VIDEO" => {
+            let p = serde_json::from_value::<ComposeImageVideoPayload>(req.payload?).ok()?;
+            if !p.stream_progress.unwrap_or(false) {
+                return None;
+            }
+            Some(handle_compose_image_video_with_progress(
+                archive_root,
+                &default_downloads_workspace_root(),
+                app_data_root,
+                p,
+                Some(should_cancel),
+                Some(on_progress),
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn main() {
-    let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let app_data_root = default_app_data_root();
     let detected_profile = detect_profile_id_from_parent();
 
-    while let Ok(Some(raw)) = read_message_from(&mut stdin) {
+    let (tx, rx) = mpsc::channel::<io::Result<Option<String>>>();
+    std::thread::spawn(move || {
+        let mut stdin = io::stdin().lock();
+        loop {
+            let res = read_message_from(&mut stdin);
+            let done = !matches!(res, Ok(Some(_)));
+            if tx.send(res).is_err() || done {
+                break;
+            }
+        }
+    });
+
+    while let Ok(Ok(Some(raw))) = rx.recv() {
         let active_archive_root = resolve_active_archive_root(&app_data_root);
-        let resp = dispatch_request(
-            &raw,
-            &active_archive_root,
-            &app_data_root,
-            detected_profile.clone(),
-        );
+        let resp = {
+            let mut canceled = false;
+            let mut should_cancel = || -> bool {
+                if canceled {
+                    return true;
+                }
+                while let Ok(item) = rx.try_recv() {
+                    match item {
+                        Ok(Some(msg)) if is_cancel_message(&msg) => {
+                            canceled = true;
+                            return true;
+                        }
+                        Ok(Some(_)) => {}
+                        Ok(None) | Err(_) => {
+                            canceled = true;
+                            return true;
+                        }
+                    }
+                }
+                false
+            };
+            let mut on_progress =
+                |percent: u8, elapsed_sec: f64, out_time_sec: f64, total_sec: f64| {
+                    let ev = NativeResponse::ok_with_data(
+                        format!("正在合成视频... {}%", percent),
+                        serde_json::json!({
+                            "event": "progress",
+                            "percent": percent,
+                            "elapsedSec": (elapsed_sec * 10.0).round() / 10.0,
+                            "outTimeSec": (out_time_sec * 10.0).round() / 10.0,
+                            "totalSec": (total_sec * 10.0).round() / 10.0,
+                        }),
+                    );
+                    let _ = write_message_to(&mut stdout, &ev);
+                };
+
+            try_handle_streaming_compose(
+                &raw,
+                &active_archive_root,
+                &app_data_root,
+                &mut should_cancel,
+                &mut on_progress,
+            )
+            .unwrap_or_else(|| {
+                dispatch_request(
+                    &raw,
+                    &active_archive_root,
+                    &app_data_root,
+                    detected_profile.clone(),
+                )
+            })
+        };
         if write_message_to(&mut stdout, &resp).is_err() {
             break;
         }
@@ -231,7 +367,8 @@ mod tests {
     use super::*;
     use crate::compose::{
         build_ffmpeg_compose_args, build_ffmpeg_image_compose_args, build_srt_content,
-        normalize_transition, resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
+        handle_compose_image_video, handle_compose_project_video, normalize_transition,
+        resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
     };
     use crate::media::{find_safe_project_file, handle_delete_media_file};
     use crate::protocol::{MediaMetaCacheEntry, ProfileQuotaSnapshot, MAX_MSG_LEN};
@@ -922,6 +1059,7 @@ mod tests {
                 transition: Some("dissolve".to_string()),
                 aspect_ratio: Some("9:16".to_string()),
                 subtitle_text: None,
+                stream_progress: None,
             },
         );
         assert!(resp.ok, "{}", resp.message);
@@ -989,6 +1127,7 @@ mod tests {
                 transition: Some("fade".to_string()),
                 aspect_ratio: Some("1:1".to_string()),
                 subtitle_text: Some("第一张画面旁白\n第二张画面旁白".to_string()),
+                stream_progress: None,
             },
         );
         assert!(resp.ok, "{}", resp.message);
@@ -1266,6 +1405,7 @@ mod tests {
                 transition: Some("slideleft".to_string()),
                 aspect_ratio: Some("16:9".to_string()),
                 subtitle_text: None,
+                stream_progress: None,
             },
         );
         assert!(resp.ok, "{}", resp.message);
@@ -1273,6 +1413,211 @@ mod tests {
         let out_path = PathBuf::from(data["path"].as_str().unwrap());
         assert!(out_path.is_file());
         assert!(fs::metadata(&out_path).unwrap().len() > 1000);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn base64_and_read_media_chunk_roundtrip() {
+        use crate::util::encode_base64;
+
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+
+        let base = temp_dir("audio_chunk");
+        let root = base.join("archive");
+        let dl = base.join("downloads");
+        let proj = root.join("音乐项目");
+        fs::create_dir_all(&proj).unwrap();
+        fs::create_dir_all(&dl).unwrap();
+
+        let payload_bytes = vec![0x41u8; 2500];
+        fs::write(proj.join("track.mp3"), &payload_bytes).unwrap();
+
+        let c1 = handle_read_media_chunk(
+            &root,
+            &dl,
+            ReadMediaChunkPayload {
+                project: Some("音乐项目".to_string()),
+                filename: "track.mp3".to_string(),
+                offset_bytes: Some(0),
+                chunk_bytes: Some(1500),
+            },
+        );
+        assert!(c1.ok, "{}", c1.message);
+        let d1 = c1.data.unwrap();
+        assert_eq!(d1["mimeType"], "audio/mpeg");
+        assert_eq!(d1["chunkLength"], 1500);
+        assert_eq!(d1["totalBytes"], 2500);
+        assert_eq!(d1["done"], false);
+
+        let c2 = handle_read_media_chunk(
+            &root,
+            &dl,
+            ReadMediaChunkPayload {
+                project: Some("音乐项目".to_string()),
+                filename: "track.mp3".to_string(),
+                offset_bytes: Some(1500),
+                chunk_bytes: Some(1500),
+            },
+        );
+        assert!(c2.ok, "{}", c2.message);
+        let d2 = c2.data.unwrap();
+        assert_eq!(d2["chunkLength"], 1000);
+        assert_eq!(d2["done"], true);
+
+        let non_audio = handle_read_media_chunk(
+            &root,
+            &dl,
+            ReadMediaChunkPayload {
+                project: Some("音乐项目".to_string()),
+                filename: "clip.mp4".to_string(),
+                offset_bytes: Some(0),
+                chunk_bytes: Some(1024),
+            },
+        );
+        assert!(!non_audio.ok);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ffmpeg_progress_parse_and_percent_clamp() {
+        use crate::compose::{compute_progress_percent, parse_ffmpeg_progress_line};
+
+        assert_eq!(parse_ffmpeg_progress_line("out_time_us=2500000\n"), Some(2.5));
+        assert_eq!(parse_ffmpeg_progress_line("out_time=00:01:05.500000"), Some(65.5));
+        assert_eq!(parse_ffmpeg_progress_line("bitrate=1200kbits/s"), None);
+        assert_eq!(compute_progress_percent(2.5, 10.0), 25);
+        assert_eq!(compute_progress_percent(12.0, 10.0), 99);
+        assert_eq!(compute_progress_percent(1.0, 0.0), 0);
+    }
+
+    #[test]
+    fn process_audio_trim_and_fade_end_to_end() {
+        let Some(ffmpeg) = find_ffmpeg_bin() else {
+            return;
+        };
+
+        let base = temp_dir("audio_proc_e2e");
+        let root = base.join("archive");
+        let dl = base.join("downloads");
+        let proj = root.join("音乐工坊");
+        fs::create_dir_all(&proj).unwrap();
+        fs::create_dir_all(&dl).unwrap();
+
+        let src_wav = proj.join("raw_song.wav");
+        let gen = Command::new(&ffmpeg)
+            .args(["-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=4.0"])
+            .arg(&src_wav)
+            .output()
+            .unwrap();
+        assert!(gen.status.success());
+
+        let res = handle_process_audio(
+            &root,
+            &dl,
+            &base,
+            ProcessAudioPayload {
+                project: "音乐工坊".to_string(),
+                filename: "raw_song.wav".to_string(),
+                start_sec: Some(0.5),
+                end_sec: Some(2.5),
+                fade_in_sec: Some(0.3),
+                fade_out_sec: Some(0.4),
+                format: Some("wav".to_string()),
+            },
+        );
+        assert!(res.ok, "{}", res.message);
+        let data = res.data.unwrap();
+        let out_path = PathBuf::from(data["path"].as_str().unwrap());
+        assert!(out_path.is_file());
+        if let Some(dur) = data["durationSec"].as_f64() {
+            assert!(dur > 1.7 && dur < 2.3, "unexpected durationSec: {}", dur);
+        }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn streaming_compose_progress_and_cancel_cleanup() {
+        let Some(ffmpeg) = find_ffmpeg_bin() else {
+            return;
+        };
+
+        let base = temp_dir("stream_cancel");
+        let root = base.join("archive");
+        let dl = base.join("downloads");
+        let proj = root.join("流式测试");
+        fs::create_dir_all(&proj).unwrap();
+        fs::create_dir_all(&dl).unwrap();
+
+        let clip = proj.join("s1.mp4");
+        let gen = Command::new(&ffmpeg)
+            .args(["-y", "-f", "lavfi", "-i", "color=c=cyan:s=320x240:d=2.0", "-pix_fmt", "yuv420p"])
+            .arg(&clip)
+            .output()
+            .unwrap();
+        assert!(gen.status.success());
+
+        let mut progress_points: Vec<u8> = Vec::new();
+        let mut no_cancel = || false;
+        let mut capture = |pct: u8, _e: f64, _out: f64, _tot: f64| {
+            progress_points.push(pct);
+        };
+        let ok_res = handle_compose_project_video_with_progress(
+            &root,
+            &dl,
+            &base,
+            ComposeVideoPayload {
+                project: "流式测试".to_string(),
+                video_filenames: vec!["s1.mp4".to_string()],
+                voiceover_filename: None,
+                audio_filename: None,
+                crossfade_sec: Some(0.0),
+                bgm_volume: None,
+                transition: Some("none".to_string()),
+                aspect_ratio: Some("original".to_string()),
+                subtitle_text: None,
+                stream_progress: Some(true),
+            },
+            Some(&mut no_cancel),
+            Some(&mut capture),
+        );
+        assert!(ok_res.ok, "{}", ok_res.message);
+        assert!(!progress_points.is_empty());
+
+        let mut immediate_cancel = || true;
+        let cancel_res = handle_compose_project_video_with_progress(
+            &root,
+            &dl,
+            &base,
+            ComposeVideoPayload {
+                project: "流式测试".to_string(),
+                video_filenames: vec!["s1.mp4".to_string()],
+                voiceover_filename: None,
+                audio_filename: None,
+                crossfade_sec: Some(0.0),
+                bgm_volume: None,
+                transition: Some("none".to_string()),
+                aspect_ratio: Some("original".to_string()),
+                subtitle_text: None,
+                stream_progress: Some(true),
+            },
+            Some(&mut immediate_cancel),
+            None,
+        );
+        assert!(!cancel_res.ok);
+        assert!(cancel_res.message.contains("取消"));
+
+        let leftover_tmp: Vec<String> = fs::read_dir(&proj)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(leftover_tmp.is_empty());
 
         let _ = fs::remove_dir_all(&base);
     }
