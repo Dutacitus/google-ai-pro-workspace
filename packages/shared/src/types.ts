@@ -188,6 +188,18 @@ export type ComposeTransition =
   | 'wipeleft'
   | 'none';
 
+export type ComposeAspectRatio = 'original' | '16:9' | '9:16' | '1:1';
+
+export interface ComposeExportPreset {
+  id: string;
+  name: string;
+  aspectRatio: ComposeAspectRatio;
+  transition: ComposeTransition;
+  crossfadeSec: number;
+  bgmVolumePct: number;
+  isCustom?: boolean;
+}
+
 export type ThemeMode = 'system' | 'dark' | 'light';
 
 export type DirectPromptLang = 'zh' | 'en';
@@ -238,7 +250,7 @@ export interface ComposeVideoPayload {
   crossfadeSec?: number;
   bgmVolume?: number;
   transition?: ComposeTransition;
-  aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
+  aspectRatio?: ComposeAspectRatio;
   subtitleText?: string;
   streamProgress?: boolean;
 }
@@ -252,7 +264,7 @@ export interface ComposeImageVideoPayload {
   crossfadeSec?: number;
   bgmVolume?: number;
   transition?: ComposeTransition;
-  aspectRatio?: 'original' | '16:9' | '9:16' | '1:1';
+  aspectRatio?: ComposeAspectRatio;
   subtitleText?: string;
   streamProgress?: boolean;
 }

@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import {
   ActionResult,
   applyCustomTools,
+  ComposeExportPreset,
   CreditHistoryEntry,
   CustomToolsState,
   DirectPromptLang,
@@ -13,6 +14,7 @@ import {
   QuotaSyncStatus,
   RecentPromptEntry,
   RemoteRulesConfig,
+  sanitizeComposeExportPresets,
   splitStoryboardPrompts,
   StoryboardItem,
   ThemeMode,
@@ -71,6 +73,7 @@ export default function App() {
 
   const [remoteRules, setRemoteRules] = useState<RemoteRulesConfig | undefined>(undefined);
   const [customToolsState, setCustomToolsState] = useState<CustomToolsState>({});
+  const [composeExportPresets, setComposeExportPresets] = useState<ComposeExportPreset[]>([]);
   const [quotas, setQuotas] = useState<Partial<Record<ToolId, QuotaState>>>({});
   const [quotaSyncStatus, setQuotaSyncStatus] = useState<QuotaSyncStatus | null>(null);
   const [usage, setUsage] = useState<Record<string, UsageStats>>({});
@@ -314,6 +317,7 @@ export default function App() {
     draft,
     activeToolId,
     isWorking,
+    isWorkingRef,
     setIsWorking,
     sendExtMessage,
     showToast,
@@ -369,6 +373,8 @@ export default function App() {
     allTools,
     customToolsState,
     setCustomToolsState,
+    composeExportPresets,
+    setComposeExportPresets,
     lowCreditThreshold,
     setLowCreditThreshold,
     autoOrganizeDownloads,
@@ -411,6 +417,7 @@ export default function App() {
         'lastDispatchedToolId',
         'remoteRules',
         'customToolsState',
+        'composeExportPresets',
         'draftPrompt',
         'currentProject',
         'storyboardItems',
@@ -448,6 +455,9 @@ export default function App() {
         }
         if (res.remoteRules) setRemoteRules(res.remoteRules as RemoteRulesConfig);
         if (res.customToolsState) setCustomToolsState(res.customToolsState as CustomToolsState);
+        if (Array.isArray(res.composeExportPresets)) {
+          setComposeExportPresets(sanitizeComposeExportPresets(res.composeExportPresets));
+        }
         if (typeof res.draftPrompt === 'string') setDraft(res.draftPrompt);
 
         const resolvedProject =
@@ -550,6 +560,11 @@ export default function App() {
       }
       if (changes.customToolsState?.newValue) {
         setCustomToolsState(changes.customToolsState.newValue as CustomToolsState);
+      }
+      if ('composeExportPresets' in changes) {
+        setComposeExportPresets(
+          sanitizeComposeExportPresets(changes.composeExportPresets?.newValue)
+        );
       }
       if (
         typeof changes.draftPrompt?.newValue === 'string' &&
@@ -979,6 +994,7 @@ export default function App() {
             directPromptLang={directPromptLang}
             focusSearchToken={focusSearchToken}
             templates={templateHook.templates}
+            isLoadingTemplates={templateHook.isLoadingTemplates}
             tools={enabledTools}
             autoSubmitOnDispatch={autoSubmitOnDispatch}
             isWorking={isWorking}

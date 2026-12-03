@@ -1,23 +1,17 @@
 import {
+  ComposeExportPreset,
   ComposeVideoPayload,
   formatBytes,
   formatDuration,
-  ProjectMediaEntry
+  ProjectMediaEntry,
+  sanitizeComposeExportPresets
 } from '@workspace/shared';
 
 export type TransitionOption = NonNullable<ComposeVideoPayload['transition']>;
 export type AspectRatioOption = NonNullable<ComposeVideoPayload['aspectRatio']>;
 export type ComposeMode = 'video' | 'image';
-
-export interface ComposeExportPreset {
-  id: string;
-  name: string;
-  aspectRatio: AspectRatioOption;
-  transition: TransitionOption;
-  crossfadeSec: number;
-  bgmVolumePct: number;
-  isCustom?: boolean;
-}
+export type { ComposeExportPreset };
+export const sanitizeCustomComposePresets = sanitizeComposeExportPresets;
 
 export const BUILTIN_COMPOSE_PRESETS: ComposeExportPreset[] = [
   {
@@ -349,51 +343,4 @@ export function previewSubtitleSegments(
       text
     };
   });
-}
-
-export function sanitizeCustomComposePresets(raw: unknown): ComposeExportPreset[] {
-  if (!Array.isArray(raw)) return [];
-  const validRatios = new Set<AspectRatioOption>(['original', '16:9', '9:16', '1:1']);
-  const validTransitions = new Set<TransitionOption>([
-    'fade',
-    'fadeblack',
-    'dissolve',
-    'smoothleft',
-    'zoomin',
-    'slideleft',
-    'wipeleft',
-    'none'
-  ]);
-  const out: ComposeExportPreset[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    if (typeof rec.id !== 'string' || !rec.id.trim()) continue;
-    if (typeof rec.name !== 'string' || !rec.name.trim()) continue;
-    const aspectRatio = validRatios.has(rec.aspectRatio as AspectRatioOption)
-      ? (rec.aspectRatio as AspectRatioOption)
-      : 'original';
-    const transition = validTransitions.has(rec.transition as TransitionOption)
-      ? (rec.transition as TransitionOption)
-      : 'fade';
-    const crossfadeSec =
-      typeof rec.crossfadeSec === 'number' && Number.isFinite(rec.crossfadeSec)
-        ? Math.min(2, Math.max(0, rec.crossfadeSec))
-        : 0.6;
-    const bgmVolumePct =
-      typeof rec.bgmVolumePct === 'number' && Number.isFinite(rec.bgmVolumePct)
-        ? Math.min(100, Math.max(10, Math.round(rec.bgmVolumePct)))
-        : 45;
-    out.push({
-      id: rec.id.trim().slice(0, 60),
-      name: rec.name.trim().slice(0, 30),
-      aspectRatio,
-      transition,
-      crossfadeSec,
-      bgmVolumePct,
-      isCustom: true
-    });
-    if (out.length >= 12) break;
-  }
-  return out;
 }

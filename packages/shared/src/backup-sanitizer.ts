@@ -1,6 +1,9 @@
 import { ALLOWED_TEMPLATE_CATEGORIES, ALLOWED_TEMPLATE_MEDIA_TYPES } from './template-engine';
 import {
   BriefPreset,
+  ComposeAspectRatio,
+  ComposeExportPreset,
+  ComposeTransition,
   CustomToolsState,
   DirectPromptLang,
   PromptTemplate,
@@ -15,6 +18,17 @@ import {
 } from './types';
 
 const VALID_ASPECT_RATIOS = new Set<TemplateAspectRatio>(['16:9', '9:16', '1:1', '2.39:1']);
+const VALID_COMPOSE_ASPECT_RATIOS = new Set<ComposeAspectRatio>(['original', '16:9', '9:16', '1:1']);
+const VALID_COMPOSE_TRANSITIONS = new Set<ComposeTransition>([
+  'fade',
+  'fadeblack',
+  'dissolve',
+  'smoothleft',
+  'zoomin',
+  'slideleft',
+  'wipeleft',
+  'none'
+]);
 const VALID_THEME_MODES = new Set<ThemeMode>(['system', 'dark', 'light']);
 const VALID_DIRECT_LANGS = new Set<DirectPromptLang>(['zh', 'en']);
 
@@ -240,6 +254,48 @@ export function mergeImportedTemplates(
   return { templates: merged, added, updated };
 }
 
+/** 清洗自定义合成导出预设列表（用于 storage、界面与配置备份复用） */
+export function sanitizeComposeExportPresets(raw: unknown): ComposeExportPreset[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const out: ComposeExportPreset[] = [];
+  for (const item of raw) {
+    if (!isPlainRecord(item)) continue;
+    if (typeof item.id !== 'string' || !item.id.trim()) continue;
+    if (typeof item.name !== 'string' || !item.name.trim()) continue;
+    const id = item.id.trim().slice(0, 60);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const aspectRatio = VALID_COMPOSE_ASPECT_RATIOS.has(item.aspectRatio as ComposeAspectRatio)
+      ? (item.aspectRatio as ComposeAspectRatio)
+      : 'original';
+    const transition = VALID_COMPOSE_TRANSITIONS.has(item.transition as ComposeTransition)
+      ? (item.transition as ComposeTransition)
+      : 'fade';
+    const crossfadeSec =
+      typeof item.crossfadeSec === 'number' && Number.isFinite(item.crossfadeSec)
+        ? Math.min(2, Math.max(0, item.crossfadeSec))
+        : 0.6;
+    const bgmVolumePct =
+      typeof item.bgmVolumePct === 'number' && Number.isFinite(item.bgmVolumePct)
+        ? Math.min(100, Math.max(10, Math.round(item.bgmVolumePct)))
+        : 45;
+
+    out.push({
+      id,
+      name: item.name.trim().slice(0, 30),
+      aspectRatio,
+      transition,
+      crossfadeSec,
+      bgmVolumePct,
+      isCustom: true
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 export interface SanitizedBackupUpdates {
   promptTemplates?: PromptTemplate[];
   pinnedTemplateIds?: string[];
@@ -248,6 +304,7 @@ export interface SanitizedBackupUpdates {
   templateBriefExtras?: TemplateBriefExtras;
   briefByProject?: Record<string, TemplateBrief>;
   briefPresets?: BriefPreset[];
+  composeExportPresets?: ComposeExportPreset[];
   hiddenMediaByProject?: Record<string, string[]>;
   customToolsState?: CustomToolsState;
   lowCreditThreshold?: number;
@@ -296,6 +353,9 @@ export function sanitizeImportedBackup(raw: unknown): SanitizedBackupUpdates | n
   }
   if (Array.isArray(parsed.briefPresets)) {
     updates.briefPresets = sanitizeBriefPresets(parsed.briefPresets);
+  }
+  if (Array.isArray(parsed.composeExportPresets)) {
+    updates.composeExportPresets = sanitizeComposeExportPresets(parsed.composeExportPresets);
   }
   if (isPlainRecord(parsed.hiddenMediaByProject)) {
     updates.hiddenMediaByProject = sanitizeHiddenMediaByProject(parsed.hiddenMediaByProject);

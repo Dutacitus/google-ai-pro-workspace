@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useTemplateBriefs } from './useTemplateBriefs';
+import { __setTemplatesCatalogLoaderForTest, useTemplateBriefs } from './useTemplateBriefs';
 
 afterEach(() => {
+  __setTemplatesCatalogLoaderForTest();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -117,5 +118,86 @@ describe('useTemplateBriefs', () => {
     await waitFor(() => {
       expect(result.current.templates).toHaveLength(39);
     });
+    expect(result.current.isLoadingTemplates).toBe(false);
+  });
+
+  it('clears failed lazy catalog cache, shows error toast, and recovers on retry', async () => {
+    createChromeStorageStub();
+    const showToast = vi.fn();
+    let shouldFail = true;
+    const loader = vi.fn(async () => {
+      if (shouldFail) {
+        throw new Error('ChunkLoadError');
+      }
+      return await import('@workspace/shared/templates');
+    });
+    __setTemplatesCatalogLoaderForTest(loader);
+
+    const { result } = renderHook(() =>
+      useTemplateBriefs({
+        currentProject: '默认项目',
+        currentProjectRef: { current: '默认项目' },
+        directPromptLang: 'zh',
+        setDraft: vi.fn(),
+        setActiveTab: vi.fn(),
+        dispatchTextTo: vi.fn().mockResolvedValue(undefined),
+        showToast
+      })
+    );
+
+    act(() => {
+      result.current.hydrateTemplatesAndBriefs({}, '默认项目');
+    });
+
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith('内置模板加载失败，可点击「恢复默认」重试', true);
+    });
+    expect(result.current.isLoadingTemplates).toBe(false);
+    expect(result.current.templates).toEqual([]);
+
+    // Next attempt succeeds (cache was cleared after rejection)
+    shouldFail = false;
+    await act(async () => {
+      await result.current.handleResetDefaultTemplates();
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(result.current.templates).toHaveLength(39);
+    expect(showToast).toHaveBeenCalledWith('已恢复内置默认模板');
+  });
+
+  it('ignores stale catalog resolution after unmount without calling setState or storage', async () => {
+    const { localStore } = createChromeStorageStub();
+    let resolveLoad!: (mod: typeof import('@workspace/shared/templates')) => void;
+    __setTemplatesCatalogLoaderForTest(
+      () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        })
+    );
+
+    const { result, unmount } = renderHook(() =>
+      useTemplateBriefs({
+        currentProject: '默认项目',
+        currentProjectRef: { current: '默认项目' },
+        directPromptLang: 'zh',
+        setDraft: vi.fn(),
+        setActiveTab: vi.fn(),
+        dispatchTextTo: vi.fn().mockResolvedValue(undefined),
+        showToast: vi.fn()
+      })
+    );
+
+    act(() => {
+      result.current.hydrateTemplatesAndBriefs({}, '默认项目');
+    });
+    expect(result.current.isLoadingTemplates).toBe(true);
+
+    unmount();
+    const realTemplates = await import('@workspace/shared/templates');
+    await act(async () => {
+      resolveLoad(realTemplates);
+      await Promise.resolve();
+    });
+    expect(localStore.promptTemplates).toBeUndefined();
   });
 });

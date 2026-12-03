@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActionResult,
+  ComposeExportPreset,
   CustomToolsState,
   DirectPromptLang,
   ExtensionMessage,
@@ -17,6 +18,8 @@ interface UseToolsAndBackupOptions {
   allTools: ToolConfig[];
   customToolsState: CustomToolsState;
   setCustomToolsState: (next: CustomToolsState) => void;
+  composeExportPresets?: ComposeExportPreset[];
+  setComposeExportPresets?: (next: ComposeExportPreset[]) => void;
   lowCreditThreshold: number;
   setLowCreditThreshold: (v: number) => void;
   autoOrganizeDownloads: boolean;
@@ -46,6 +49,8 @@ export function useToolsAndBackup({
   allTools,
   customToolsState,
   setCustomToolsState,
+  composeExportPresets = [],
+  setComposeExportPresets,
   lowCreditThreshold,
   setLowCreditThreshold,
   autoOrganizeDownloads,
@@ -70,21 +75,32 @@ export function useToolsAndBackup({
   const [remoteUrl, setRemoteUrl] = useState('');
   const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
 
+  const customToolsStateRef = useRef(customToolsState);
+  customToolsStateRef.current = customToolsState;
+  const allToolsRef = useRef(allTools);
+  allToolsRef.current = allTools;
+
   const handleDiagnoseActiveTab = useCallback(async () => {
     if (isWorkingRef.current) return;
+    isWorkingRef.current = true;
     setIsWorking(true);
-    const res = await sendExtMessage<NativeActionResult<PageCompatibilityReport>>({
-      type: 'DIAGNOSE_ACTIVE_TAB'
-    });
-    setIsWorking(false);
-    if (res.data) {
-      setCompatReport(res.data);
+    try {
+      const res = await sendExtMessage<NativeActionResult<PageCompatibilityReport>>({
+        type: 'DIAGNOSE_ACTIVE_TAB'
+      });
+      if (res.data) {
+        setCompatReport(res.data);
+      }
+      showToast(res.message, !res.ok);
+    } finally {
+      isWorkingRef.current = false;
+      setIsWorking(false);
     }
-    showToast(res.message, !res.ok);
   }, [isWorkingRef, sendExtMessage, setIsWorking, showToast]);
 
   const updateCustomToolsState = useCallback(
     (next: CustomToolsState) => {
+      customToolsStateRef.current = next;
       setCustomToolsState(next);
       chrome.storage.local.set({ customToolsState: next });
     },
@@ -93,27 +109,29 @@ export function useToolsAndBackup({
 
   const handleToggleToolVisibility = useCallback(
     (toolId: ToolId) => {
-      const hidden = new Set(customToolsState.hiddenIds ?? []);
+      const latest = customToolsStateRef.current;
+      const hidden = new Set(latest.hiddenIds ?? []);
       if (hidden.has(toolId)) {
         hidden.delete(toolId);
       } else {
         hidden.add(toolId);
       }
-      updateCustomToolsState({ ...customToolsState, hiddenIds: Array.from(hidden) });
+      updateCustomToolsState({ ...latest, hiddenIds: Array.from(hidden) });
     },
-    [customToolsState, updateCustomToolsState]
+    [updateCustomToolsState]
   );
 
   const handleMoveTool = useCallback(
     (toolId: ToolId, direction: -1 | 1) => {
-      const currentOrder = allTools.map((t) => t.id);
+      const latest = customToolsStateRef.current;
+      const currentOrder = allToolsRef.current.map((t) => t.id);
       const idx = currentOrder.indexOf(toolId);
       const targetIdx = idx + direction;
       if (idx < 0 || targetIdx < 0 || targetIdx >= currentOrder.length) return;
       [currentOrder[idx], currentOrder[targetIdx]] = [currentOrder[targetIdx], currentOrder[idx]];
-      updateCustomToolsState({ ...customToolsState, order: currentOrder });
+      updateCustomToolsState({ ...latest, order: currentOrder });
     },
-    [allTools, customToolsState, updateCustomToolsState]
+    [updateCustomToolsState]
   );
 
   const handleAddCustomTool = useCallback(
@@ -146,6 +164,7 @@ export function useToolsAndBackup({
           showToast('未授予该域名访问权限，已取消添加', true);
           return;
         }
+        const latest = customToolsStateRef.current;
         const newTool: ToolConfig = {
           id: `custom-${Date.now()}`,
           name,
@@ -155,36 +174,42 @@ export function useToolsAndBackup({
           isCustom: true,
           quotaRule: { fallbackText: '自定义在线' }
         };
-        const nextCustom = [...(customToolsState.customTools ?? []), newTool];
-        updateCustomToolsState({ ...customToolsState, customTools: nextCustom });
+        const nextCustom = [...(latest.customTools ?? []), newTool];
+        updateCustomToolsState({ ...latest, customTools: nextCustom });
         showToast(`已添加工具：${name}`);
       } catch {
         showToast('网址格式无效，请检查后重试', true);
       }
     },
-    [customToolsState, showToast, updateCustomToolsState]
+    [showToast, updateCustomToolsState]
   );
 
   const handleDeleteCustomTool = useCallback(
     (toolId: ToolId) => {
-      const nextCustom = (customToolsState.customTools ?? []).filter((t) => t.id !== toolId);
-      const nextOrder = (customToolsState.order ?? []).filter((id) => id !== toolId);
-      const nextHidden = (customToolsState.hiddenIds ?? []).filter((id) => id !== toolId);
+      const latest = customToolsStateRef.current;
+      const nextCustom = (latest.customTools ?? []).filter((t) => t.id !== toolId);
+      const nextOrder = (latest.order ?? []).filter((id) => id !== toolId);
+      const nextHidden = (latest.hiddenIds ?? []).filter((id) => id !== toolId);
       updateCustomToolsState({
         customTools: nextCustom,
         order: nextOrder,
         hiddenIds: nextHidden
       });
     },
-    [customToolsState, updateCustomToolsState]
+    [updateCustomToolsState]
   );
 
   const syncRules = useCallback(async () => {
     if (isWorkingRef.current) return;
+    isWorkingRef.current = true;
     setIsWorking(true);
-    const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url: remoteUrl } });
-    setIsWorking(false);
-    showToast(res.message, !res.ok);
+    try {
+      const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url: remoteUrl } });
+      showToast(res.message, !res.ok);
+    } finally {
+      isWorkingRef.current = false;
+      setIsWorking(false);
+    }
   }, [isWorkingRef, remoteUrl, sendExtMessage, setIsWorking, showToast]);
 
   const handleCopyCompatReport = useCallback(async () => {
@@ -203,6 +228,7 @@ export function useToolsAndBackup({
       version: 2,
       exportedAt: new Date().toISOString(),
       ...templateState,
+      composeExportPresets,
       hiddenMediaByProject,
       customToolsState,
       lowCreditThreshold,
@@ -224,6 +250,7 @@ export function useToolsAndBackup({
   }, [
     autoOrganizeDownloads,
     autoSubmitOnDispatch,
+    composeExportPresets,
     customToolsState,
     directPromptLang,
     floatingDockEnabled,
@@ -249,10 +276,16 @@ export function useToolsAndBackup({
           return;
         }
         applyBackupTemplateUpdates(updates);
+        if (updates.composeExportPresets) {
+          setComposeExportPresets?.(updates.composeExportPresets);
+        }
         if (updates.hiddenMediaByProject) {
           applyRestoredHiddenMedia(updates.hiddenMediaByProject);
         }
-        if (updates.customToolsState) setCustomToolsState(updates.customToolsState);
+        if (updates.customToolsState) {
+          customToolsStateRef.current = updates.customToolsState;
+          setCustomToolsState(updates.customToolsState);
+        }
         if (typeof updates.lowCreditThreshold === 'number') {
           setLowCreditThreshold(updates.lowCreditThreshold);
         }
@@ -285,6 +318,7 @@ export function useToolsAndBackup({
       applyRestoredHiddenMedia,
       setAutoOrganizeDownloads,
       setAutoSubmitOnDispatch,
+      setComposeExportPresets,
       setCustomToolsState,
       setDirectPromptLang,
       setFloatingDockEnabled,

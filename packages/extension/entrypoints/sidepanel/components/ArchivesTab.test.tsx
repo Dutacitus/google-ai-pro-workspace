@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TOOLS } from '@workspace/shared';
 import { ArchivesTab } from './ArchivesTab';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function createDefaultProps(
@@ -235,5 +237,153 @@ describe('ArchivesTab UI flows', () => {
         subtitleText: '雨夜穿行。\n霓虹闪烁！'
       })
     );
+  });
+
+  it('aligns compose button duration with timelineSummary when short clips disable crossfade, and resets subtitle state on project change', () => {
+    const props = createDefaultProps({
+      media: [
+        {
+          filename: 'short-01.mp4',
+          kind: 'video',
+          path: '/tmp/archives/默认项目/short-01.mp4',
+          source: 'workspace',
+          sizeBytes: 500000,
+          updatedAt: 1700000000,
+          isOutput: false,
+          durationSec: 1
+        },
+        {
+          filename: 'short-02.mp4',
+          kind: 'video',
+          path: '/tmp/archives/默认项目/short-02.mp4',
+          source: 'workspace',
+          sizeBytes: 500000,
+          updatedAt: 1700000001,
+          isOutput: false,
+          durationSec: 1
+        }
+      ]
+    });
+
+    const { rerender } = render(<ArchivesTab {...props} />);
+
+    // Both timeline header and compose button reflect auto-downgraded crossfade (0s overlap -> 2.0s total)
+    expect(screen.getByText(/时间轴预览 · 2 段视频 · 总长约 2\.0s/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '▶ 一键合成成片 (2 段 · 约 2.0s)' })).toBeTruthy();
+
+    // Open subtitle drawer and enter project-specific subtitle text
+    fireEvent.click(screen.getByRole('button', { name: /添加字幕烧录与校对/ }));
+    const subInput = screen.getByPlaceholderText(/输入旁白文案/) as HTMLTextAreaElement;
+    fireEvent.change(subInput, { target: { value: '项目A旁白' } });
+    expect(subInput.value).toBe('项目A旁白');
+
+    // Switch project -> subtitle drawer closes and subtitleText resets to empty
+    rerender(<ArchivesTab {...createDefaultProps({ currentProject: '项目B' })} />);
+    const toggleBtn = screen.getByRole('button', { name: /添加字幕烧录与校对/ });
+    expect(toggleBtn.textContent).not.toContain('✓');
+    fireEvent.click(toggleBtn);
+    const nextInput = screen.getByPlaceholderText(/输入旁白文案/) as HTMLTextAreaElement;
+    expect(nextInput.value).toBe('');
+  });
+
+  it('syncs custom composeExportPresets via chrome.storage.onChanged and uses audio duration fallback for subtitle preview', () => {
+    const listeners = new Set<
+      (changes: Record<string, chrome.storage.StorageChange>, areaName?: string) => void
+    >();
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn((_k: string, cb?: (res: Record<string, unknown>) => void) => cb?.({})),
+          set: vi.fn()
+        },
+        onChanged: {
+          addListener: vi.fn((fn) => listeners.add(fn)),
+          removeListener: vi.fn((fn) => listeners.delete(fn))
+        }
+      }
+    });
+
+    render(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [
+            {
+              filename: 'no-meta-clip.mp4',
+              kind: 'video',
+              path: '/tmp/archives/默认项目/no-meta-clip.mp4',
+              source: 'workspace',
+              sizeBytes: 1024000,
+              updatedAt: 1700000000,
+              isOutput: false
+            },
+            {
+              filename: 'bgm-rain.mp3',
+              kind: 'audio',
+              path: '/tmp/archives/默认项目/bgm-rain.mp3',
+              source: 'workspace',
+              sizeBytes: 512000,
+              updatedAt: 1700000001,
+              isOutput: false,
+              durationSec: 20
+            }
+          ]
+        })}
+      />
+    );
+
+    // Subtitle preview uses bgm 20s fallback instead of hardcoded 12s when video duration is missing
+    fireEvent.click(screen.getByRole('button', { name: /添加字幕烧录与校对/ }));
+    fireEvent.change(screen.getByPlaceholderText(/输入旁白文案/), {
+      target: { value: '第一句\n第二句' }
+    });
+    expect(screen.getByText(/按约 20\.0s 分配/)).toBeTruthy();
+    expect(screen.getByText('00:00.0-00:10.0')).toBeTruthy();
+
+    // Multi-window / backup import update arrives via storage.onChanged
+    act(() => {
+      for (const listener of listeners) {
+        listener(
+          {
+            composeExportPresets: {
+              newValue: [
+                {
+                  id: 'synced-preset-1',
+                  name: '云同步预设',
+                  aspectRatio: '16:9',
+                  transition: 'dissolve',
+                  crossfadeSec: 0.7,
+                  bgmVolumePct: 50
+                }
+              ]
+            }
+          },
+          'local'
+        );
+      }
+    });
+
+    expect(screen.getByRole('button', { name: '云同步预设' })).toBeTruthy();
+  });
+
+  it('renders all 15 video segments inside horizontally scrollable timeline track without truncation', () => {
+    const fifteenClips = Array.from({ length: 15 }, (_, idx) => ({
+      filename: `clip-${String(idx + 1).padStart(2, '0')}.mp4`,
+      kind: 'video' as const,
+      path: `/tmp/archives/默认项目/clip-${String(idx + 1).padStart(2, '0')}.mp4`,
+      source: 'workspace' as const,
+      sizeBytes: 1024000,
+      updatedAt: 1700000000 + idx,
+      isOutput: false,
+      durationSec: 4
+    }));
+
+    const { container } = render(
+      <ArchivesTab {...createDefaultProps({ media: fifteenClips })} />
+    );
+
+    const track = container.querySelector('.compose-timeline-track');
+    expect(track).not.toBeNull();
+    expect(track?.querySelectorAll('.compose-timeline-seg')).toHaveLength(15);
+    expect(screen.getByText(/时间轴预览 · 15 段视频/)).toBeTruthy();
   });
 });

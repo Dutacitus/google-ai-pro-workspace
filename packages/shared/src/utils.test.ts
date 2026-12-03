@@ -39,6 +39,7 @@ import {
   restoreProjectMedia,
   sanitizeBriefByProject,
   sanitizeBriefPresets,
+  sanitizeComposeExportPresets,
   sanitizeFilenamePreserveExt,
   sanitizeHiddenMediaByProject,
   sanitizeImportedBackup,
@@ -1043,6 +1044,25 @@ describe('backup v2, brief presets, per-project briefs, and standalone template 
 
     const backupCustomTools = sanitizeImportedBackup({
       version: 2,
+      composeExportPresets: [
+        {
+          id: 'preset-a',
+          name: '  电影横屏超长预设名称需要截断超过三十个字符的部分测试  ',
+          aspectRatio: 'invalid-ratio',
+          transition: 'invalid-transition',
+          crossfadeSec: 99,
+          bgmVolumePct: 5
+        },
+        {
+          id: 'preset-a',
+          name: 'Duplicate ID should be deduped',
+          aspectRatio: '16:9'
+        },
+        {
+          id: '',
+          name: 'Empty ID should be dropped'
+        }
+      ],
       customToolsState: {
         customTools: [
           {
@@ -1064,6 +1084,17 @@ describe('backup v2, brief presets, per-project briefs, and standalone template 
     });
     expect(backupCustomTools?.customToolsState?.customTools).toHaveLength(1);
     expect(backupCustomTools?.customToolsState?.customTools?.[0]?.id).toBe('custom-https');
+    expect(backupCustomTools?.composeExportPresets).toHaveLength(1);
+    expect(backupCustomTools?.composeExportPresets?.[0]).toMatchObject({
+      id: 'preset-a',
+      aspectRatio: 'original',
+      transition: 'fade',
+      crossfadeSec: 2,
+      bgmVolumePct: 10,
+      isCustom: true
+    });
+    expect(backupCustomTools?.composeExportPresets?.[0]?.name.length).toBeLessThanOrEqual(30);
+    expect(sanitizeComposeExportPresets('not-an-array')).toEqual([]);
 
     const parsedPack = sanitizeStandaloneTemplates(exampleTemplatesPack);
     expect(parsedPack).not.toBeNull();

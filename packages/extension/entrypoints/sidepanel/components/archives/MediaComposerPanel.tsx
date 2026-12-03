@@ -119,6 +119,27 @@ export function MediaComposerPanel({
     } catch {
       // 忽略测试环境无 chrome.storage 的情况
     }
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName?: string
+    ) => {
+      if (areaName && areaName !== 'local') return;
+      if ('composeExportPresets' in changes) {
+        setCustomPresets(sanitizeCustomComposePresets(changes.composeExportPresets?.newValue));
+      }
+    };
+    try {
+      chrome?.storage?.onChanged?.addListener?.(onStorageChange);
+    } catch {
+      // 忽略测试环境无 chrome.storage.onChanged 的情况
+    }
+    return () => {
+      try {
+        chrome?.storage?.onChanged?.removeListener?.(onStorageChange);
+      } catch {
+        // 忽略清理期间受限情况
+      }
+    };
   }, []);
 
   const knownVideosRef = useRef<Set<string>>(new Set());
@@ -135,6 +156,8 @@ export function MediaComposerPanel({
     setSelectedImages(new Set());
     setSelectedVoiceover('');
     setSelectedAudio('');
+    setSubtitleText('');
+    setShowSubtitleDrawer(false);
     setShowHiddenMedia(false);
     setShowImportDrawer(false);
   }, [currentProject]);
@@ -220,19 +243,6 @@ export function MediaComposerPanel({
   );
   const allVideosSelected =
     orderedVideoNames.length > 0 && selectedOrderedVideos.length === orderedVideoNames.length;
-  const allSelectedDurationsKnown =
-    selectedOrderedVideos.length > 0 &&
-    selectedOrderedVideos.every((n) => (videoMetaMap.get(n)?.durationSec ?? 0) > 0);
-  const estimatedVideoDurationSec = allSelectedDurationsKnown
-    ? Math.max(
-        0,
-        selectedOrderedVideos.reduce(
-          (sum, n) => sum + (videoMetaMap.get(n)?.durationSec ?? 0),
-          0
-        ) -
-          Math.max(0, selectedOrderedVideos.length - 1) * (transition === 'none' ? 0 : crossfadeSec)
-      )
-    : undefined;
 
   const selectedOrderedImages = orderedImageNames.filter((name) => selectedImages.has(name));
   const selectedImageBytes = selectedOrderedImages.reduce(
@@ -250,6 +260,9 @@ export function MediaComposerPanel({
     () => audios.find((a) => a.filename === selectedAudio)?.durationSec,
     [audios, selectedAudio]
   );
+  const fallbackAudioSec =
+    (selectedVoiceoverDur && selectedVoiceoverDur > 0 ? selectedVoiceoverDur : undefined) ??
+    (selectedBgmDur && selectedBgmDur > 0 ? selectedBgmDur : undefined);
 
   const timelineSummary = useMemo(() => {
     if (composeMode === 'video' && orderedVideoNames.length > 0) {
@@ -557,8 +570,8 @@ export function MediaComposerPanel({
                 </button>
                 <span>
                   已选 {selectedOrderedVideos.length}/{orderedVideoNames.length} 段 ·{' '}
-                  {estimatedVideoDurationSec !== undefined
-                    ? `约 ${formatDuration(estimatedVideoDurationSec)} · `
+                  {timelineSummary !== null
+                    ? `约 ${formatDuration(timelineSummary.totalDurationSec)} · `
                     : ''}
                   {formatBytes(selectedTotalBytes)}
                 </span>
@@ -878,7 +891,7 @@ export function MediaComposerPanel({
             subtitleText={subtitleText}
             onChangeSubtitleText={setSubtitleText}
             draft={draft}
-            estimatedTotalSec={timelineSummary?.totalDurationSec ?? estimatedVideoDurationSec ?? 12}
+            estimatedTotalSec={timelineSummary?.totalDurationSec ?? fallbackAudioSec ?? 12}
           />
 
           {showLiveProgress && (
@@ -949,8 +962,8 @@ export function MediaComposerPanel({
                 {isComposing
                   ? `⏳ 正在合成成片 (${progressPct}%)...`
                   : `▶ 一键合成成片 (${selectedOrderedVideos.length} 段${
-                      estimatedVideoDurationSec !== undefined
-                        ? ` · 约 ${formatDuration(estimatedVideoDurationSec)}`
+                      timelineSummary !== null
+                        ? ` · 约 ${formatDuration(timelineSummary.totalDurationSec)}`
                         : ''
                     })`}
               </button>

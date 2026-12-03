@@ -22,13 +22,25 @@ import {
 } from '@workspace/shared';
 
 type TemplatesCatalogModule = typeof import('@workspace/shared/templates');
+type TemplatesCatalogLoader = () => Promise<TemplatesCatalogModule>;
+
+let catalogLoader: TemplatesCatalogLoader = () => import('@workspace/shared/templates');
 let cachedTemplatesCatalogPromise: Promise<TemplatesCatalogModule> | null = null;
 
 function loadDefaultTemplatesCatalog(): Promise<TemplatesCatalogModule> {
   if (!cachedTemplatesCatalogPromise) {
-    cachedTemplatesCatalogPromise = import('@workspace/shared/templates');
+    cachedTemplatesCatalogPromise = catalogLoader().catch((err) => {
+      cachedTemplatesCatalogPromise = null;
+      throw err;
+    });
   }
   return cachedTemplatesCatalogPromise;
+}
+
+/** 仅用于单元测试注入/重置模板库延迟加载器 */
+export function __setTemplatesCatalogLoaderForTest(loader?: TemplatesCatalogLoader): void {
+  catalogLoader = loader ?? (() => import('@workspace/shared/templates'));
+  cachedTemplatesCatalogPromise = null;
 }
 
 function extractBriefExtras(brief: TemplateBrief): TemplateBriefExtras {
@@ -80,10 +92,14 @@ export function useTemplateBriefs({
   const directPromptLangRef = useRef(directPromptLang);
   directPromptLangRef.current = directPromptLang;
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [pinnedTemplateIds, setPinnedTemplateIds] = useState<string[]>([]);
   const [briefByProject, setBriefByProject] = useState<Record<string, TemplateBrief>>({});
   const [briefPresets, setBriefPresets] = useState<BriefPreset[]>([]);
 
+  const isMountedRef = useRef(true);
+  const hydrateSeqRef = useRef(0);
+  const hasLocalTemplatesMutationRef = useRef(false);
   const templatesRef = useRef(templates);
   templatesRef.current = templates;
   const pinnedRef = useRef(pinnedTemplateIds);
@@ -128,12 +144,14 @@ export function useTemplateBriefs({
   }, [currentProjectRef, persistBriefSnapshot]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushTemplateBriefNow();
     };
     window.addEventListener('pagehide', flushTemplateBriefNow);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      isMountedRef.current = false;
       window.removeEventListener('pagehide', flushTemplateBriefNow);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       flushTemplateBriefNow();
@@ -145,14 +163,21 @@ export function useTemplateBriefs({
       const storedTemplates = Array.isArray(res.promptTemplates)
         ? (res.promptTemplates as PromptTemplate[])
         : undefined;
+      hasLocalTemplatesMutationRef.current = false;
       if (storedTemplates) {
         templatesRef.current = storedTemplates;
         setTemplates(storedTemplates);
       }
-      void loadDefaultTemplatesCatalog().then(
-        ({ DEFAULT_PROMPT_TEMPLATES, LEGACY_DEFAULT_TEMPLATE_CONTENTS }) => {
-          const latestStored =
-            templatesRef.current.length > 0 ? templatesRef.current : storedTemplates;
+      const seq = ++hydrateSeqRef.current;
+      setIsLoadingTemplates(true);
+      void loadDefaultTemplatesCatalog()
+        .then(({ DEFAULT_PROMPT_TEMPLATES, LEGACY_DEFAULT_TEMPLATE_CONTENTS }) => {
+          if (!isMountedRef.current || hydrateSeqRef.current !== seq) return;
+          const latestStored = hasLocalTemplatesMutationRef.current
+            ? templatesRef.current
+            : templatesRef.current.length > 0
+            ? templatesRef.current
+            : storedTemplates;
           const mergedTpls = mergeDefaultTemplates(
             latestStored,
             DEFAULT_PROMPT_TEMPLATES,
@@ -160,11 +185,16 @@ export function useTemplateBriefs({
           );
           templatesRef.current = mergedTpls.templates;
           setTemplates(mergedTpls.templates);
+          setIsLoadingTemplates(false);
           if (mergedTpls.migrated) {
             chrome.storage.local.set({ promptTemplates: mergedTpls.templates });
           }
-        }
-      );
+        })
+        .catch(() => {
+          if (!isMountedRef.current || hydrateSeqRef.current !== seq) return;
+          setIsLoadingTemplates(false);
+          showToast('内置模板加载失败，可点击「恢复默认」重试', true);
+        });
 
       if (Array.isArray(res.pinnedTemplateIds)) {
         const cleanPinned = Array.from(
@@ -202,7 +232,7 @@ export function useTemplateBriefs({
       briefPresetsRef.current = presets;
       setBriefPresets(presets);
     },
-    []
+    [showToast]
   );
 
   useEffect(() => {
@@ -212,6 +242,7 @@ export function useTemplateBriefs({
     ) => {
       if (areaName && areaName !== 'local') return;
       if (Array.isArray(changes.promptTemplates?.newValue)) {
+        hasLocalTemplatesMutationRef.current = true;
         const next = changes.promptTemplates.newValue as PromptTemplate[];
         templatesRef.current = next;
         setTemplates(next);
@@ -456,6 +487,7 @@ export function useTemplateBriefs({
           ...(cleanDesc ? { description: cleanDesc } : {})
         }
       ];
+      hasLocalTemplatesMutationRef.current = true;
       templatesRef.current = next;
       setTemplates(next);
       chrome.storage.local.set({ promptTemplates: next });
@@ -497,6 +529,7 @@ export function useTemplateBriefs({
             }
           : t
       );
+      hasLocalTemplatesMutationRef.current = true;
       templatesRef.current = next;
       setTemplates(next);
       chrome.storage.local.set({ promptTemplates: next });
@@ -507,6 +540,7 @@ export function useTemplateBriefs({
 
   const handleDeleteTemplate = useCallback((id: string) => {
     const next = templatesRef.current.filter((t) => t.id !== id);
+    hasLocalTemplatesMutationRef.current = true;
     templatesRef.current = next;
     setTemplates(next);
     const nextPinned = pinnedRef.current.filter((pid) => pid !== id);
@@ -520,13 +554,22 @@ export function useTemplateBriefs({
   }, []);
 
   const handleResetDefaultTemplates = useCallback(async () => {
-    const { DEFAULT_PROMPT_TEMPLATES } = await loadDefaultTemplatesCatalog();
-    const customOnly = templatesRef.current.filter((t) => !t.id.startsWith('tpl-'));
-    const next = [...DEFAULT_PROMPT_TEMPLATES, ...customOnly];
-    templatesRef.current = next;
-    setTemplates(next);
-    chrome.storage.local.set({ promptTemplates: next });
-    showToast('已恢复内置默认模板');
+    try {
+      const { DEFAULT_PROMPT_TEMPLATES } = await loadDefaultTemplatesCatalog();
+      if (!isMountedRef.current) return;
+      hasLocalTemplatesMutationRef.current = true;
+      hydrateSeqRef.current += 1;
+      setIsLoadingTemplates(false);
+      const customOnly = templatesRef.current.filter((t) => !t.id.startsWith('tpl-'));
+      const next = [...DEFAULT_PROMPT_TEMPLATES, ...customOnly];
+      templatesRef.current = next;
+      setTemplates(next);
+      chrome.storage.local.set({ promptTemplates: next });
+      showToast('已恢复内置默认模板');
+    } catch {
+      if (!isMountedRef.current) return;
+      showToast('恢复内置默认模板失败，请重试', true);
+    }
   }, [showToast]);
 
   const handleTogglePinTemplate = useCallback((id: string) => {
@@ -598,6 +641,7 @@ export function useTemplateBriefs({
           return;
         }
         const merged = mergeImportedTemplates(templatesRef.current, imported);
+        hasLocalTemplatesMutationRef.current = true;
         templatesRef.current = merged.templates;
         setTemplates(merged.templates);
         chrome.storage.local.set({ promptTemplates: merged.templates });
@@ -612,6 +656,7 @@ export function useTemplateBriefs({
   const applyBackupTemplateUpdates = useCallback(
     (updates: SanitizedBackupUpdates) => {
       if (updates.promptTemplates) {
+        hasLocalTemplatesMutationRef.current = true;
         templatesRef.current = updates.promptTemplates;
         setTemplates(updates.promptTemplates);
       }
@@ -681,6 +726,7 @@ export function useTemplateBriefs({
 
   return {
     templates,
+    isLoadingTemplates,
     pinnedTemplateIds,
     briefByProject,
     briefPresets,

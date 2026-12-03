@@ -42,6 +42,7 @@ interface StoryboardTemplatesTabProps {
   directPromptLang?: DirectPromptLang;
   focusSearchToken?: number;
   templates: PromptTemplate[];
+  isLoadingTemplates?: boolean;
   tools: ToolConfig[];
   autoSubmitOnDispatch: boolean;
   isWorking: boolean;
@@ -113,6 +114,7 @@ export function StoryboardTemplatesTab({
   directPromptLang = 'zh',
   focusSearchToken = 0,
   templates,
+  isLoadingTemplates = false,
   tools,
   autoSubmitOnDispatch,
   isWorking,
@@ -602,7 +604,9 @@ export function StoryboardTemplatesTab({
 
         {renderedTemplates.length === 0 ? (
           <div className="sp-card" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-            当前筛选条件下暂无匹配模板，可切换分类或清空搜索词。
+            {isLoadingTemplates && templates.length === 0
+              ? '正在加载内置模板库...'
+              : '当前筛选条件下暂无匹配模板，可切换分类或清空搜索词。'}
           </div>
         ) : (
           renderedTemplates.map((item) => (

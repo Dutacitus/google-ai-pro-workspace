@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActionResult,
   ArchiveFileEntry,
@@ -14,6 +14,7 @@ interface UseArchivesOptions {
   draft: string;
   activeToolId: ToolId | null;
   isWorking: boolean;
+  isWorkingRef?: React.MutableRefObject<boolean>;
   setIsWorking: (working: boolean) => void;
   sendExtMessage: <T extends ActionResult = ActionResult>(
     msg: ExtensionMessage,
@@ -28,6 +29,7 @@ export function useArchives({
   draft,
   activeToolId,
   isWorking,
+  isWorkingRef,
   setIsWorking,
   sendExtMessage,
   showToast,
@@ -39,6 +41,13 @@ export function useArchives({
   const [previewTarget, setPreviewTarget] = useState<ArchiveFileEntry | null>(null);
   const [previewText, setPreviewText] = useState('');
   const [archiveTitle, setArchiveTitle] = useState('');
+
+  const internalWorkingRef = useRef(isWorking);
+  internalWorkingRef.current = isWorking;
+  const workingRef = isWorkingRef ?? internalWorkingRef;
+
+  const previewTargetRef = useRef<ArchiveFileEntry | null>(previewTarget);
+  previewTargetRef.current = previewTarget;
 
   const refreshArchivesQuietly = useCallback(async () => {
     const res = await sendExtMessage<
@@ -65,91 +74,117 @@ export function useArchives({
   }, [sendExtMessage]);
 
   const archiveLocally = useCallback(async () => {
-    if (!draft.trim() || isWorking) return;
+    if (!draft.trim() || workingRef.current) return;
+    workingRef.current = true;
     setIsWorking(true);
-    const cleanTitle = archiveTitle.trim();
-    const filename = cleanTitle
-      ? cleanTitle.endsWith('.md') || cleanTitle.endsWith('.txt')
-        ? cleanTitle
-        : `${cleanTitle}.md`
-      : buildDefaultArchiveFilename(draft, activeToolId);
+    try {
+      const cleanTitle = archiveTitle.trim();
+      const filename = cleanTitle
+        ? cleanTitle.endsWith('.md') || cleanTitle.endsWith('.txt')
+          ? cleanTitle
+          : `${cleanTitle}.md`
+        : buildDefaultArchiveFilename(draft, activeToolId);
 
-    const res = await sendExtMessage({
-      type: 'NATIVE_ARCHIVE',
-      payload: { project: currentProject, filename, content: draft }
-    });
-    setIsWorking(false);
-    if (res.ok) {
-      setArchiveTitle('');
-      void refreshArchivesQuietly();
+      const res = await sendExtMessage({
+        type: 'NATIVE_ARCHIVE',
+        payload: { project: currentProject, filename, content: draft }
+      });
+      if (res.ok) {
+        setArchiveTitle('');
+        void refreshArchivesQuietly();
+      }
+      showToast(res.message, !res.ok);
+    } finally {
+      workingRef.current = false;
+      setIsWorking(false);
     }
-    showToast(res.message, !res.ok);
   }, [
     activeToolId,
     archiveTitle,
     currentProject,
     draft,
-    isWorking,
     refreshArchivesQuietly,
     sendExtMessage,
     setIsWorking,
-    showToast
+    showToast,
+    workingRef
   ]);
 
   const handleRefreshArchives = useCallback(async () => {
+    if (workingRef.current) return;
+    workingRef.current = true;
     setIsWorking(true);
-    const res = await refreshArchivesQuietly();
-    setIsWorking(false);
-    if (!res.ok) {
-      showToast(res.message, true);
-      return;
-    }
-    showToast(`已加载 ${res.data?.files?.length ?? 0} 个归档文件`);
-  }, [refreshArchivesQuietly, setIsWorking, showToast]);
-
-  const handleReadArchive = useCallback(
-    async (entry: ArchiveFileEntry) => {
-      setIsWorking(true);
-      const res = await sendExtMessage<NativeActionResult<{ content: string }>>({
-        type: 'NATIVE_READ_ARCHIVE',
-        payload: { project: entry.project, filename: entry.filename }
-      });
-      setIsWorking(false);
-      if (!res.ok || !res.data) {
-        showToast(res.message, true);
-        return;
-      }
-      setPreviewTarget(entry);
-      setPreviewText(res.data.content);
-    },
-    [sendExtMessage, setIsWorking, showToast]
-  );
-
-  const handleDeleteArchive = useCallback(
-    async (entry: ArchiveFileEntry) => {
-      setIsWorking(true);
-      const res = await sendExtMessage({
-        type: 'NATIVE_DELETE_ARCHIVE',
-        payload: { project: entry.project, filename: entry.filename }
-      });
-      setIsWorking(false);
+    try {
+      const res = await refreshArchivesQuietly();
       if (!res.ok) {
         showToast(res.message, true);
         return;
       }
-      setPreviewTarget((prev) => {
-        if (prev?.project === entry.project && prev?.filename === entry.filename) {
-          setPreviewText('');
-          return null;
+      showToast(`已加载 ${res.data?.files?.length ?? 0} 个归档文件`);
+    } finally {
+      workingRef.current = false;
+      setIsWorking(false);
+    }
+  }, [refreshArchivesQuietly, setIsWorking, showToast, workingRef]);
+
+  const handleReadArchive = useCallback(
+    async (entry: ArchiveFileEntry) => {
+      if (workingRef.current) return;
+      workingRef.current = true;
+      setIsWorking(true);
+      try {
+        const res = await sendExtMessage<NativeActionResult<{ content: string }>>({
+          type: 'NATIVE_READ_ARCHIVE',
+          payload: { project: entry.project, filename: entry.filename }
+        });
+        if (!res.ok || !res.data) {
+          showToast(res.message, true);
+          return;
         }
-        return prev;
-      });
-      setArchiveFiles((prev) =>
-        prev.filter((f) => !(f.project === entry.project && f.filename === entry.filename))
-      );
-      showToast(res.message);
+        previewTargetRef.current = entry;
+        setPreviewTarget(entry);
+        setPreviewText(res.data.content);
+      } finally {
+        workingRef.current = false;
+        setIsWorking(false);
+      }
     },
-    [sendExtMessage, setIsWorking, showToast]
+    [sendExtMessage, setIsWorking, showToast, workingRef]
+  );
+
+  const handleDeleteArchive = useCallback(
+    async (entry: ArchiveFileEntry) => {
+      if (workingRef.current) return;
+      workingRef.current = true;
+      setIsWorking(true);
+      try {
+        const res = await sendExtMessage({
+          type: 'NATIVE_DELETE_ARCHIVE',
+          payload: { project: entry.project, filename: entry.filename }
+        });
+        if (!res.ok) {
+          showToast(res.message, true);
+          return;
+        }
+        const currentPreview = previewTargetRef.current;
+        if (
+          currentPreview?.project === entry.project &&
+          currentPreview?.filename === entry.filename
+        ) {
+          previewTargetRef.current = null;
+          setPreviewTarget(null);
+          setPreviewText('');
+        }
+        setArchiveFiles((prev) =>
+          prev.filter((f) => !(f.project === entry.project && f.filename === entry.filename))
+        );
+        showToast(res.message);
+      } finally {
+        workingRef.current = false;
+        setIsWorking(false);
+      }
+    },
+    [sendExtMessage, setIsWorking, showToast, workingRef]
   );
 
   const handleOpenArchiveDir = useCallback(
@@ -165,20 +200,26 @@ export function useArchives({
 
   const handleUpdateStorageSettings = useCallback(
     async (syncEnabled: boolean, moveDownloads: boolean) => {
+      if (workingRef.current) return;
+      workingRef.current = true;
       setIsWorking(true);
-      const res = await sendExtMessage<NativeActionResult<StorageStatus>>({
-        type: 'NATIVE_SET_STORAGE_SETTINGS',
-        payload: { syncEnabled, moveDownloads }
-      });
-      setIsWorking(false);
-      if (res.ok && res.data) {
-        setStorageStatus(res.data);
-        void refreshArchivesQuietly();
-        onStorageSynced?.();
+      try {
+        const res = await sendExtMessage<NativeActionResult<StorageStatus>>({
+          type: 'NATIVE_SET_STORAGE_SETTINGS',
+          payload: { syncEnabled, moveDownloads }
+        });
+        if (res.ok && res.data) {
+          setStorageStatus(res.data);
+          void refreshArchivesQuietly();
+          onStorageSynced?.();
+        }
+        showToast(res.message, !res.ok);
+      } finally {
+        workingRef.current = false;
+        setIsWorking(false);
       }
-      showToast(res.message, !res.ok);
     },
-    [onStorageSynced, refreshArchivesQuietly, sendExtMessage, setIsWorking, showToast]
+    [onStorageSynced, refreshArchivesQuietly, sendExtMessage, setIsWorking, showToast, workingRef]
   );
 
   return {
