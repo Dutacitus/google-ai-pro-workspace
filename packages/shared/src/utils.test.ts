@@ -1041,6 +1041,30 @@ describe('backup v2, brief presets, per-project briefs, and standalone template 
     });
     expect(backupBadTheme?.themeMode).toBeUndefined();
 
+    const backupCustomTools = sanitizeImportedBackup({
+      version: 2,
+      customToolsState: {
+        customTools: [
+          {
+            id: 'custom-https',
+            name: 'Perplexity',
+            defaultUrl: 'https://www.perplexity.ai/',
+            urlPrefixes: ['https://www.perplexity.ai'],
+            quotaRule: { fallbackText: '自定义在线' }
+          },
+          {
+            id: 'custom-http-insecure',
+            name: 'Insecure Tool',
+            defaultUrl: 'http://example.com/',
+            urlPrefixes: ['http://example.com'],
+            quotaRule: { fallbackText: '自定义在线' }
+          }
+        ]
+      }
+    });
+    expect(backupCustomTools?.customToolsState?.customTools).toHaveLength(1);
+    expect(backupCustomTools?.customToolsState?.customTools?.[0]?.id).toBe('custom-https');
+
     const parsedPack = sanitizeStandaloneTemplates(exampleTemplatesPack);
     expect(parsedPack).not.toBeNull();
     expect(parsedPack?.length).toBeGreaterThanOrEqual(4);

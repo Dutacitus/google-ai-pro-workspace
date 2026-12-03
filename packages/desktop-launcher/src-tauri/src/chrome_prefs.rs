@@ -144,11 +144,12 @@ pub(crate) fn resolve_launch_urls(
     let normalized = target_tool.map(str::trim).filter(|s| !s.is_empty());
     match normalized {
         Some("gemini") => vec!["https://gemini.google.com/app"],
-        Some("notebooklm") => vec!["https://notebooklm.google.com/"],
+        Some("notebooklm") => vec!["https://notebook.google.com/"],
         Some("flow") => vec!["https://flow.google.com/"],
         Some("flowmusic") => vec!["https://www.flowmusic.app/"],
         Some("aistudio") => vec!["https://aistudio.google.com/"],
         Some("aistudio-tts") => vec!["https://aistudio.google.com/generate-speech"],
+        Some("whisk") => vec!["https://whisk.google/"],
         Some("colab") => vec!["https://colab.research.google.com/"],
         Some("all") => vec![
             "https://gemini.google.com/app",

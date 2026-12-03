@@ -109,6 +109,42 @@ describe('Desktop Launcher App', () => {
     });
   });
 
+  it('re-checks dashboard state on focus when a profile has extension version mismatch', async () => {
+    const mismatchPayload = createDashboardPayload();
+    mismatchPayload.profiles[0] = {
+      ...mismatchPayload.profiles[0],
+      extension_installed: true,
+      loaded_extension_version: '3.0.0 (old)',
+      extension_version_mismatch: true
+    } as typeof mismatchPayload.profiles[0] & {
+      loaded_extension_version: string;
+      extension_version_mismatch: boolean;
+    };
+    const fixedPayload = createDashboardPayload();
+
+    let callCount = 0;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_dashboard_state') {
+        callCount += 1;
+        return callCount === 1 ? mismatchPayload : fixedPayload;
+      }
+      return '';
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('⚠ 扩展版本不一致')).toBeTruthy();
+    });
+
+    fireEvent.focus(window);
+    await waitFor(() => {
+      expect(screen.queryByText('⚠ 扩展版本不一致')).toBeNull();
+    });
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'get_dashboard_state')
+    ).toHaveLength(2);
+  });
+
   it('cycles theme mode between system, light, and dark and persists dataset.theme', async () => {
     invokeMock.mockResolvedValue(createDashboardPayload());
 

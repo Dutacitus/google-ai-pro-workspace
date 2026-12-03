@@ -148,6 +148,7 @@ describe('dom-input helpers', () => {
 
   it('discovers prompt inputs inside same-origin iframes', () => {
     const iframe = document.createElement('iframe');
+    iframe.setAttribute('srcdoc', ' ');
     const frameDoc = document.implementation.createHTMLDocument('frame');
     frameDoc.body.innerHTML = `<textarea id="frame-ta" placeholder="Prompt in frame"></textarea>`;
     Object.defineProperty(iframe, 'contentDocument', {

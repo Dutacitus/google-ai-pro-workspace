@@ -1,4 +1,4 @@
-import { DEFAULT_TOOLS } from './default-rules';
+import { DEFAULT_TOOLS } from './default-tools';
 import { QuotaRule, RemoteRulesConfig, ToolConfig, ToolId } from './types';
 
 const FORBIDDEN_RULE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

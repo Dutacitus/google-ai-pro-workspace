@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BriefPreset,
   buildGeminiTranslatePrompt,
-  DEFAULT_PROMPT_TEMPLATES,
   DirectPromptLang,
   inferTemplateMediaType,
   inferTemplateOutputLang,
-  LEGACY_DEFAULT_TEMPLATE_CONTENTS,
   mergeDefaultTemplates,
   mergeImportedTemplates,
   PromptTemplate,
@@ -22,6 +20,16 @@ import {
   TemplateMediaType,
   ToolId
 } from '@workspace/shared';
+
+type TemplatesCatalogModule = typeof import('@workspace/shared/templates');
+let cachedTemplatesCatalogPromise: Promise<TemplatesCatalogModule> | null = null;
+
+function loadDefaultTemplatesCatalog(): Promise<TemplatesCatalogModule> {
+  if (!cachedTemplatesCatalogPromise) {
+    cachedTemplatesCatalogPromise = import('@workspace/shared/templates');
+  }
+  return cachedTemplatesCatalogPromise;
+}
 
 function extractBriefExtras(brief: TemplateBrief): TemplateBriefExtras {
   const extras: TemplateBriefExtras = {};
@@ -71,7 +79,7 @@ export function useTemplateBriefs({
 }: UseTemplateBriefsOptions) {
   const directPromptLangRef = useRef(directPromptLang);
   directPromptLangRef.current = directPromptLang;
-  const [templates, setTemplates] = useState<PromptTemplate[]>(DEFAULT_PROMPT_TEMPLATES);
+  const [templates, setTemplates] = useState<PromptTemplate[]>([]);
   const [pinnedTemplateIds, setPinnedTemplateIds] = useState<string[]>([]);
   const [briefByProject, setBriefByProject] = useState<Record<string, TemplateBrief>>({});
   const [briefPresets, setBriefPresets] = useState<BriefPreset[]>([]);
@@ -134,16 +142,29 @@ export function useTemplateBriefs({
 
   const hydrateTemplatesAndBriefs = useCallback(
     (res: Record<string, unknown>, resolvedProject: string) => {
-      const mergedTpls = mergeDefaultTemplates(
-        res.promptTemplates as PromptTemplate[] | undefined,
-        DEFAULT_PROMPT_TEMPLATES,
-        LEGACY_DEFAULT_TEMPLATE_CONTENTS
-      );
-      templatesRef.current = mergedTpls.templates;
-      setTemplates(mergedTpls.templates);
-      if (mergedTpls.migrated) {
-        chrome.storage.local.set({ promptTemplates: mergedTpls.templates });
+      const storedTemplates = Array.isArray(res.promptTemplates)
+        ? (res.promptTemplates as PromptTemplate[])
+        : undefined;
+      if (storedTemplates) {
+        templatesRef.current = storedTemplates;
+        setTemplates(storedTemplates);
       }
+      void loadDefaultTemplatesCatalog().then(
+        ({ DEFAULT_PROMPT_TEMPLATES, LEGACY_DEFAULT_TEMPLATE_CONTENTS }) => {
+          const latestStored =
+            templatesRef.current.length > 0 ? templatesRef.current : storedTemplates;
+          const mergedTpls = mergeDefaultTemplates(
+            latestStored,
+            DEFAULT_PROMPT_TEMPLATES,
+            LEGACY_DEFAULT_TEMPLATE_CONTENTS
+          );
+          templatesRef.current = mergedTpls.templates;
+          setTemplates(mergedTpls.templates);
+          if (mergedTpls.migrated) {
+            chrome.storage.local.set({ promptTemplates: mergedTpls.templates });
+          }
+        }
+      );
 
       if (Array.isArray(res.pinnedTemplateIds)) {
         const cleanPinned = Array.from(
@@ -498,7 +519,8 @@ export function useTemplateBriefs({
     }
   }, []);
 
-  const handleResetDefaultTemplates = useCallback(() => {
+  const handleResetDefaultTemplates = useCallback(async () => {
+    const { DEFAULT_PROMPT_TEMPLATES } = await loadDefaultTemplatesCatalog();
     const customOnly = templatesRef.current.filter((t) => !t.id.startsWith('tpl-'));
     const next = [...DEFAULT_PROMPT_TEMPLATES, ...customOnly];
     templatesRef.current = next;

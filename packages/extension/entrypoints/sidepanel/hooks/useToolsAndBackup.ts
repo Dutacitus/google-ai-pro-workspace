@@ -1,0 +1,311 @@
+import { useCallback, useState } from 'react';
+import {
+  ActionResult,
+  CustomToolsState,
+  DirectPromptLang,
+  ExtensionMessage,
+  NativeActionResult,
+  PageCompatibilityReport,
+  SanitizedBackupUpdates,
+  sanitizeImportedBackup,
+  ThemeMode,
+  ToolConfig,
+  ToolId
+} from '@workspace/shared';
+
+interface UseToolsAndBackupOptions {
+  allTools: ToolConfig[];
+  customToolsState: CustomToolsState;
+  setCustomToolsState: (next: CustomToolsState) => void;
+  lowCreditThreshold: number;
+  setLowCreditThreshold: (v: number) => void;
+  autoOrganizeDownloads: boolean;
+  setAutoOrganizeDownloads: (v: boolean) => void;
+  autoSubmitOnDispatch: boolean;
+  setAutoSubmitOnDispatch: (v: boolean) => void;
+  floatingDockEnabled: boolean;
+  setFloatingDockEnabled: (v: boolean) => void;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  directPromptLang: DirectPromptLang;
+  setDirectPromptLang: (lang: DirectPromptLang) => void;
+  hiddenMediaByProject: Record<string, string[]>;
+  applyRestoredHiddenMedia: (next: Record<string, string[]>) => void;
+  getExportTemplateState: () => Record<string, unknown>;
+  applyBackupTemplateUpdates: (updates: SanitizedBackupUpdates) => void;
+  isWorkingRef: React.MutableRefObject<boolean>;
+  setIsWorking: (working: boolean) => void;
+  sendExtMessage: <T extends ActionResult = ActionResult>(
+    msg: ExtensionMessage,
+    timeoutMs?: number
+  ) => Promise<T>;
+  showToast: (msg: string, isError?: boolean, action?: { label: string; onClick: () => void }) => void;
+}
+
+export function useToolsAndBackup({
+  allTools,
+  customToolsState,
+  setCustomToolsState,
+  lowCreditThreshold,
+  setLowCreditThreshold,
+  autoOrganizeDownloads,
+  setAutoOrganizeDownloads,
+  autoSubmitOnDispatch,
+  setAutoSubmitOnDispatch,
+  floatingDockEnabled,
+  setFloatingDockEnabled,
+  themeMode,
+  setThemeMode,
+  directPromptLang,
+  setDirectPromptLang,
+  hiddenMediaByProject,
+  applyRestoredHiddenMedia,
+  getExportTemplateState,
+  applyBackupTemplateUpdates,
+  isWorkingRef,
+  setIsWorking,
+  sendExtMessage,
+  showToast
+}: UseToolsAndBackupOptions) {
+  const [remoteUrl, setRemoteUrl] = useState('');
+  const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
+
+  const handleDiagnoseActiveTab = useCallback(async () => {
+    if (isWorkingRef.current) return;
+    setIsWorking(true);
+    const res = await sendExtMessage<NativeActionResult<PageCompatibilityReport>>({
+      type: 'DIAGNOSE_ACTIVE_TAB'
+    });
+    setIsWorking(false);
+    if (res.data) {
+      setCompatReport(res.data);
+    }
+    showToast(res.message, !res.ok);
+  }, [isWorkingRef, sendExtMessage, setIsWorking, showToast]);
+
+  const updateCustomToolsState = useCallback(
+    (next: CustomToolsState) => {
+      setCustomToolsState(next);
+      chrome.storage.local.set({ customToolsState: next });
+    },
+    [setCustomToolsState]
+  );
+
+  const handleToggleToolVisibility = useCallback(
+    (toolId: ToolId) => {
+      const hidden = new Set(customToolsState.hiddenIds ?? []);
+      if (hidden.has(toolId)) {
+        hidden.delete(toolId);
+      } else {
+        hidden.add(toolId);
+      }
+      updateCustomToolsState({ ...customToolsState, hiddenIds: Array.from(hidden) });
+    },
+    [customToolsState, updateCustomToolsState]
+  );
+
+  const handleMoveTool = useCallback(
+    (toolId: ToolId, direction: -1 | 1) => {
+      const currentOrder = allTools.map((t) => t.id);
+      const idx = currentOrder.indexOf(toolId);
+      const targetIdx = idx + direction;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= currentOrder.length) return;
+      [currentOrder[idx], currentOrder[targetIdx]] = [currentOrder[targetIdx], currentOrder[idx]];
+      updateCustomToolsState({ ...customToolsState, order: currentOrder });
+    },
+    [allTools, customToolsState, updateCustomToolsState]
+  );
+
+  const handleAddCustomTool = useCallback(
+    async (
+      name: string,
+      url: string,
+      urlPrefixes?: string[],
+      supportsPromptDispatch = true
+    ) => {
+      let normalizedUrl = url.trim();
+      if (!/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(normalizedUrl)) {
+        normalizedUrl = `https://${normalizedUrl}`;
+      }
+      try {
+        const parsed = new URL(normalizedUrl);
+        if (parsed.protocol !== 'https:') {
+          showToast('仅支持添加 https:// 开头的工具网址', true);
+          return;
+        }
+        const originPrefix = `${parsed.protocol}//${parsed.host}`;
+        let permissionGranted = true;
+        if (chrome.permissions?.request) {
+          try {
+            permissionGranted = await chrome.permissions.request({ origins: [`${originPrefix}/*`] });
+          } catch {
+            permissionGranted = false;
+          }
+        }
+        if (!permissionGranted) {
+          showToast('未授予该域名访问权限，已取消添加', true);
+          return;
+        }
+        const newTool: ToolConfig = {
+          id: `custom-${Date.now()}`,
+          name,
+          urlPrefixes: urlPrefixes?.length ? urlPrefixes : [originPrefix],
+          defaultUrl: parsed.toString(),
+          supportsPromptDispatch,
+          isCustom: true,
+          quotaRule: { fallbackText: '自定义在线' }
+        };
+        const nextCustom = [...(customToolsState.customTools ?? []), newTool];
+        updateCustomToolsState({ ...customToolsState, customTools: nextCustom });
+        showToast(`已添加工具：${name}`);
+      } catch {
+        showToast('网址格式无效，请检查后重试', true);
+      }
+    },
+    [customToolsState, showToast, updateCustomToolsState]
+  );
+
+  const handleDeleteCustomTool = useCallback(
+    (toolId: ToolId) => {
+      const nextCustom = (customToolsState.customTools ?? []).filter((t) => t.id !== toolId);
+      const nextOrder = (customToolsState.order ?? []).filter((id) => id !== toolId);
+      const nextHidden = (customToolsState.hiddenIds ?? []).filter((id) => id !== toolId);
+      updateCustomToolsState({
+        customTools: nextCustom,
+        order: nextOrder,
+        hiddenIds: nextHidden
+      });
+    },
+    [customToolsState, updateCustomToolsState]
+  );
+
+  const syncRules = useCallback(async () => {
+    if (isWorkingRef.current) return;
+    setIsWorking(true);
+    const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url: remoteUrl } });
+    setIsWorking(false);
+    showToast(res.message, !res.ok);
+  }, [isWorkingRef, remoteUrl, sendExtMessage, setIsWorking, showToast]);
+
+  const handleCopyCompatReport = useCallback(async () => {
+    if (!compatReport) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(compatReport, null, 2));
+      showToast('已复制页面诊断报告 JSON');
+    } catch {
+      showToast('剪贴板写入失败，请手动复制', true);
+    }
+  }, [compatReport, showToast]);
+
+  const handleExportBackup = useCallback(() => {
+    const templateState = getExportTemplateState();
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      ...templateState,
+      hiddenMediaByProject,
+      customToolsState,
+      lowCreditThreshold,
+      autoOrganizeDownloads,
+      autoSubmitOnDispatch,
+      floatingDockEnabled,
+      themeMode,
+      directPromptLang,
+      remoteUrl
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `google-ai-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出工作台完整配置备份 JSON (v2)');
+  }, [
+    autoOrganizeDownloads,
+    autoSubmitOnDispatch,
+    customToolsState,
+    directPromptLang,
+    floatingDockEnabled,
+    getExportTemplateState,
+    hiddenMediaByProject,
+    lowCreditThreshold,
+    remoteUrl,
+    showToast,
+    themeMode
+  ]);
+
+  const handleImportBackup = useCallback(
+    (jsonText: string) => {
+      try {
+        const parsed = JSON.parse(jsonText) as unknown;
+        const updates = sanitizeImportedBackup(parsed);
+        if (!updates) {
+          showToast('配置文件格式无效', true);
+          return;
+        }
+        if (Object.keys(updates).length === 0) {
+          showToast('备份文件中未包含可导入的有效配置项', true);
+          return;
+        }
+        applyBackupTemplateUpdates(updates);
+        if (updates.hiddenMediaByProject) {
+          applyRestoredHiddenMedia(updates.hiddenMediaByProject);
+        }
+        if (updates.customToolsState) setCustomToolsState(updates.customToolsState);
+        if (typeof updates.lowCreditThreshold === 'number') {
+          setLowCreditThreshold(updates.lowCreditThreshold);
+        }
+        if (typeof updates.autoOrganizeDownloads === 'boolean') {
+          setAutoOrganizeDownloads(updates.autoOrganizeDownloads);
+        }
+        if (typeof updates.autoSubmitOnDispatch === 'boolean') {
+          setAutoSubmitOnDispatch(updates.autoSubmitOnDispatch);
+        }
+        if (typeof updates.floatingDockEnabled === 'boolean') {
+          setFloatingDockEnabled(updates.floatingDockEnabled);
+        }
+        if (updates.themeMode) {
+          setThemeMode(updates.themeMode);
+        }
+        if (updates.directPromptLang) {
+          setDirectPromptLang(updates.directPromptLang);
+        }
+        if (typeof updates.remoteRulesUrl === 'string') {
+          setRemoteUrl(updates.remoteRulesUrl);
+        }
+        chrome.storage.local.set(updates);
+        showToast('已恢复工作台配置备份');
+      } catch {
+        showToast('解析备份 JSON 失败，请检查文件是否损坏', true);
+      }
+    },
+    [
+      applyBackupTemplateUpdates,
+      applyRestoredHiddenMedia,
+      setAutoOrganizeDownloads,
+      setAutoSubmitOnDispatch,
+      setCustomToolsState,
+      setDirectPromptLang,
+      setFloatingDockEnabled,
+      setLowCreditThreshold,
+      setThemeMode,
+      showToast
+    ]
+  );
+
+  return {
+    remoteUrl,
+    setRemoteUrl,
+    compatReport,
+    handleDiagnoseActiveTab,
+    handleToggleToolVisibility,
+    handleMoveTool,
+    handleAddCustomTool,
+    handleDeleteCustomTool,
+    syncRules,
+    handleCopyCompatReport,
+    handleExportBackup,
+    handleImportBackup
+  };
+}

@@ -12,17 +12,24 @@ import {
 } from '@workspace/shared';
 import type { AudioPreviewState } from '../../hooks/useProjectMedia';
 import { AudioToolsSection } from './AudioToolsSection';
+import { ComposeTimelinePreview } from './ComposeTimelinePreview';
 import {
   AspectRatioOption,
+  buildImageTimelineSummary,
+  buildVideoTimelineSummary,
+  BUILTIN_COMPOSE_PRESETS,
+  ComposeExportPreset,
   ComposeMode,
   formatMediaDetails,
   isLikelyVoiceover,
   moveNameInList,
+  sanitizeCustomComposePresets,
   syncNameListOrder,
   syncNameSelection,
   toggleNameInSet,
   TransitionOption
 } from './media-helpers';
+import { SubtitleTimelineDrawer } from './SubtitleTimelineDrawer';
 
 interface MediaComposerPanelProps {
   currentProject: string;
@@ -98,6 +105,21 @@ export function MediaComposerPanel({
   const [crossfadeSec, setCrossfadeSec] = useState<number>(0.6);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>('original');
   const [subtitleText, setSubtitleText] = useState('');
+  const [customPresets, setCustomPresets] = useState<ComposeExportPreset[]>([]);
+  const [showSavePreset, setShowSavePreset] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+
+  useEffect(() => {
+    try {
+      chrome?.storage?.local?.get?.('composeExportPresets', (res) => {
+        if (res?.composeExportPresets) {
+          setCustomPresets(sanitizeCustomComposePresets(res.composeExportPresets));
+        }
+      });
+    } catch {
+      // 忽略测试环境无 chrome.storage 的情况
+    }
+  }, []);
 
   const knownVideosRef = useRef<Set<string>>(new Set());
   const knownImagesRef = useRef<Set<string>>(new Set());
@@ -219,6 +241,90 @@ export function MediaComposerPanel({
   );
   const allImagesSelected =
     orderedImageNames.length > 0 && selectedOrderedImages.length === orderedImageNames.length;
+
+  const selectedVoiceoverDur = useMemo(
+    () => audios.find((a) => a.filename === selectedVoiceover)?.durationSec,
+    [audios, selectedVoiceover]
+  );
+  const selectedBgmDur = useMemo(
+    () => audios.find((a) => a.filename === selectedAudio)?.durationSec,
+    [audios, selectedAudio]
+  );
+
+  const timelineSummary = useMemo(() => {
+    if (composeMode === 'video' && orderedVideoNames.length > 0) {
+      return buildVideoTimelineSummary(
+        selectedOrderedVideos,
+        videoMetaMap,
+        transition,
+        crossfadeSec,
+        selectedVoiceoverDur,
+        selectedBgmDur
+      );
+    }
+    return buildImageTimelineSummary(
+      selectedOrderedImages,
+      secondsPerImageMode,
+      transition,
+      crossfadeSec,
+      selectedVoiceoverDur,
+      selectedBgmDur
+    );
+  }, [
+    composeMode,
+    crossfadeSec,
+    orderedVideoNames.length,
+    secondsPerImageMode,
+    selectedBgmDur,
+    selectedOrderedImages,
+    selectedOrderedVideos,
+    selectedVoiceoverDur,
+    transition,
+    videoMetaMap
+  ]);
+
+  const allComposePresets = useMemo(
+    () => [...BUILTIN_COMPOSE_PRESETS, ...customPresets],
+    [customPresets]
+  );
+
+  const applyExportPreset = (preset: ComposeExportPreset) => {
+    setAspectRatio(preset.aspectRatio);
+    setTransition(preset.transition);
+    setCrossfadeSec(preset.crossfadeSec);
+    setBgmVolumePct(preset.bgmVolumePct);
+  };
+
+  const persistCustomPresets = (next: ComposeExportPreset[]) => {
+    setCustomPresets(next);
+    try {
+      chrome?.storage?.local?.set?.({ composeExportPresets: next });
+    } catch {
+      // 忽略受限环境写入
+    }
+  };
+
+  const handleSaveCustomPreset = () => {
+    const clean = presetNameDraft.trim().slice(0, 30);
+    if (!clean) return;
+    const entry: ComposeExportPreset = {
+      id: `custom-preset-${Date.now()}`,
+      name: clean,
+      aspectRatio,
+      transition,
+      crossfadeSec,
+      bgmVolumePct,
+      isCustom: true
+    };
+    const next = [entry, ...customPresets.filter((p) => p.name !== clean)].slice(0, 12);
+    persistCustomPresets(next);
+    setPresetNameDraft('');
+    setShowSavePreset(false);
+  };
+
+  const handleDeleteCustomPreset = (id: string) => {
+    persistCustomPresets(customPresets.filter((p) => p.id !== id));
+  };
 
   const latestOutputFilename =
     lastComposedOutput?.project === currentProject
@@ -629,6 +735,73 @@ export function MediaComposerPanel({
             onProcessAudio={onProcessAudio}
           />
 
+          {/* 导出预设条（一键切换比例、转场与混音音量） */}
+          <div className="compose-preset-row" aria-label="导出预设">
+            {allComposePresets.map((preset) => {
+              const isActive =
+                aspectRatio === preset.aspectRatio &&
+                transition === preset.transition &&
+                (preset.transition === 'none' || Math.abs(crossfadeSec - preset.crossfadeSec) < 0.05) &&
+                bgmVolumePct === preset.bgmVolumePct;
+              return (
+                <span
+                  key={preset.id}
+                  className={`compose-preset-chip${isActive ? ' is-active' : ''}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyExportPreset(preset)}
+                    className="compose-preset-apply"
+                    title={`套用：${preset.aspectRatio} · ${preset.transition} · 音量 ${preset.bgmVolumePct}%`}
+                  >
+                    {preset.name}
+                  </button>
+                  {preset.isCustom && (
+                    <button
+                      type="button"
+                      aria-label={`删除导出预设 ${preset.name}`}
+                      onClick={() => handleDeleteCustomPreset(preset.id)}
+                      className="compose-preset-del"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowSavePreset((v) => !v)}
+              className="sp-btn sp-btn-ghost sp-btn-icon"
+              title="将当前画幅、转场与音量参数保存为常用导出预设"
+            >
+              {showSavePreset ? '收起' : '+ 存为预设'}
+            </button>
+          </div>
+
+          {showSavePreset && (
+            <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
+              <input
+                className="sp-input"
+                aria-label="导出预设名称"
+                value={presetNameDraft}
+                onChange={(e) => setPresetNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveCustomPreset();
+                  if (e.key === 'Escape') {
+                    setShowSavePreset(false);
+                    setPresetNameDraft('');
+                  }
+                }}
+                placeholder="输入预设名称（如：抖音竖屏口播）"
+                style={{ flex: 1, padding: '4px 6px', fontSize: 11 }}
+              />
+              <button type="button" onClick={handleSaveCustomPreset} className="sp-btn sp-btn-solid">
+                保存
+              </button>
+            </div>
+          )}
+
           {/* 转场 + 转场时长 + 画幅比 + 可选单图时长 */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 6 }}>
             <select
@@ -690,70 +863,23 @@ export function MediaComposerPanel({
             )}
           </div>
 
-          {/* 字幕烧录折叠抽屉 */}
-          <div style={{ marginBottom: 7 }}>
-            <button
-              type="button"
-              onClick={() => setShowSubtitleDrawer((v) => !v)}
-              className="sp-btn sp-btn-ghost sp-btn-icon"
-              style={{ padding: '2px 4px', fontSize: 11 }}
-            >
-              {showSubtitleDrawer ? '▾ 收起' : '▸ 添加'}字幕烧录（可选）
-              {subtitleText.trim() ? ' · 已填内容 ✓' : ''}
-            </button>
-            {showSubtitleDrawer && (
-              <div
-                style={{
-                  marginTop: 5,
-                  padding: 7,
-                  borderRadius: 6,
-                  background: 'var(--bg-soft)',
-                  border: '1px solid var(--border-subtle)'
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 4,
-                    marginBottom: 4,
-                    fontSize: 10,
-                    color: 'var(--text-dim)'
-                  }}
-                >
-                  <span>每行一句（自动均分时长）或粘贴 .srt</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <button
-                      type="button"
-                      disabled={!draft.trim()}
-                      onClick={() => setSubtitleText(draft.trim())}
-                      className="sp-btn sp-btn-icon"
-                    >
-                      📥 载入草稿
-                    </button>
-                    {subtitleText && (
-                      <button
-                        type="button"
-                        onClick={() => setSubtitleText('')}
-                        className="sp-btn sp-btn-ghost sp-btn-icon"
-                      >
-                        清空
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <textarea
-                  className="sp-textarea"
-                  rows={3}
-                  value={subtitleText}
-                  onChange={(e) => setSubtitleText(e.target.value)}
-                  placeholder="输入旁白文案（逐行显示）或粘贴标准 SRT 字幕..."
-                  style={{ fontSize: 11, minHeight: 54 }}
-                />
-              </div>
-            )}
-          </div>
+          {/* 分段时间轴预览 */}
+          <ComposeTimelinePreview
+            timeline={timelineSummary}
+            mode={composeMode}
+            hasVoiceover={Boolean(selectedVoiceover)}
+            hasBgm={Boolean(selectedAudio)}
+          />
+
+          {/* 字幕烧录与多段校对抽屉 */}
+          <SubtitleTimelineDrawer
+            open={showSubtitleDrawer}
+            onToggleOpen={() => setShowSubtitleDrawer((v) => !v)}
+            subtitleText={subtitleText}
+            onChangeSubtitleText={setSubtitleText}
+            draft={draft}
+            estimatedTotalSec={timelineSummary?.totalDurationSec ?? estimatedVideoDurationSec ?? 12}
+          />
 
           {showLiveProgress && (
             <div className="compose-progress-box" role="status" aria-live="polite">

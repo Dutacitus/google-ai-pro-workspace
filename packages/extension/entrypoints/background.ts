@@ -27,6 +27,7 @@ import {
 import {
   dispatchPromptToTool,
   findExistingToolTab,
+  maybeInjectCustomToolTab,
   openOrFocusTool,
   reinstateOpenToolTabs,
   sendTabMessageWithHeal
@@ -170,6 +171,12 @@ export default defineBackground(() => {
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.remoteRules || changes.customToolsState) {
       void setupContextMenu(getTools);
+    }
+  });
+
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status === 'complete' && tab.url?.startsWith('https://')) {
+      void maybeInjectCustomToolTab(tabId, tab.url, getTools);
     }
   });
 

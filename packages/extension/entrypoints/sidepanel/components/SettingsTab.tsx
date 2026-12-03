@@ -614,7 +614,7 @@ export function SettingsTab({
             className="sp-input"
             value={customName}
             onChange={(e) => setCustomName(e.target.value)}
-            placeholder="名称（如 AI Studio）"
+            placeholder="名称（如 Perplexity）"
             style={{ width: 105, padding: '5px 7px', fontSize: 11 }}
           />
           <input

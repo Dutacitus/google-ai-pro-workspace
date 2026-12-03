@@ -87,6 +87,27 @@ async function injectContentScript(tabId: number): Promise<boolean> {
   }
 }
 
+export async function maybeInjectCustomToolTab(
+  tabId: number,
+  url: string | undefined,
+  getTools: (includeDisabled?: boolean) => Promise<ToolConfig[]>
+): Promise<boolean> {
+  if (!url || !url.startsWith('https://')) return false;
+  const tools = await getTools(false);
+  const matched = matchToolByUrl(tools, url);
+  if (!matched?.isCustom) return false;
+  try {
+    const origin = new URL(url).origin;
+    if (chrome.permissions?.contains) {
+      const allowed = await chrome.permissions.contains({ origins: [`${origin}/*`] });
+      if (!allowed) return false;
+    }
+  } catch {
+    return false;
+  }
+  return injectContentScript(tabId);
+}
+
 export async function reinstateOpenToolTabs(
   getTools: (includeDisabled?: boolean) => Promise<ToolConfig[]>
 ): Promise<void> {

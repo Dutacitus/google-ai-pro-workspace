@@ -6,7 +6,7 @@ import {
   TEMPLATE_MUSIC_STYLE_PRESETS,
   TEMPLATE_STYLE_PRESETS,
   TemplatePresetOption
-} from './default-rules';
+} from './template-presets';
 import {
   DirectPromptLang,
   PromptQualityReport,

@@ -256,6 +256,14 @@ mod tests {
     #[test]
     fn resolve_launch_urls_covers_single_all_and_default_mode() {
         assert_eq!(
+            resolve_launch_urls(Some("notebooklm"), false),
+            vec!["https://notebook.google.com/"]
+        );
+        assert_eq!(
+            resolve_launch_urls(Some("whisk"), false),
+            vec!["https://whisk.google/"]
+        );
+        assert_eq!(
             resolve_launch_urls(Some("flow"), false),
             vec!["https://flow.google.com/"]
         );

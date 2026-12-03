@@ -325,7 +325,7 @@ export function sanitizeImportedBackup(raw: unknown): SanitizedBackupUpdates | n
           }
           try {
             const u = new URL(tool.defaultUrl);
-            return u.protocol === 'https:' || u.protocol === 'http:';
+            return u.protocol === 'https:';
           } catch {
             return false;
           }

@@ -1312,3 +1312,175 @@ select:focus-visible {
   color: var(--accent);
   font-weight: 600;
 }
+
+.compose-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.compose-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.compose-preset-chip.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.compose-preset-apply {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.compose-preset-chip.is-active .compose-preset-apply {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.compose-preset-del {
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10px;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+
+.compose-preset-del:hover {
+  color: var(--red);
+}
+
+.compose-timeline-box {
+  margin-bottom: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.compose-timeline-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.compose-timeline-track {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.compose-timeline-seg {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 24px;
+  padding: 0 5px;
+  font-size: 9px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border-subtle);
+  border-radius: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.compose-timeline-seg.is-alt {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.compose-timeline-seg-dur {
+  color: var(--text-dim);
+  font-size: 8px;
+}
+
+.compose-timeline-audio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 9px;
+  color: var(--text-dim);
+}
+
+.compose-timeline-audio-row .is-warn {
+  color: var(--warn-text);
+}
+
+.subtitle-drawer-box {
+  margin-top: 5px;
+  padding: 7px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.subtitle-drawer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.subtitle-preview-list {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+  max-height: 112px;
+  overflow-y: auto;
+}
+
+.subtitle-preview-head {
+  font-size: 9px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+
+.subtitle-preview-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 1px 0;
+}
+
+.subtitle-preview-time {
+  flex-shrink: 0;
+  font-family: monospace;
+  font-size: 9px;
+  color: var(--accent);
+}
+
+.subtitle-preview-text {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

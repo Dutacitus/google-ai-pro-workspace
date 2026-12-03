@@ -166,4 +166,74 @@ describe('ArchivesTab UI flows', () => {
     fireEvent.change(search, { target: { value: 'nonexistent-xyz' } });
     expect(screen.queryByText('shot-notes.md')).toBeNull();
   });
+
+  it('renders segmented timeline preview, applies export presets, and previews multi-segment subtitles', () => {
+    const onComposeVideo = vi.fn();
+    render(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [
+            {
+              filename: 'clip-01.mp4',
+              kind: 'video',
+              path: '/tmp/archives/默认项目/clip-01.mp4',
+              source: 'workspace',
+              sizeBytes: 2048000,
+              updatedAt: 1700000000,
+              isOutput: false,
+              durationSec: 5
+            },
+            {
+              filename: 'clip-02.mp4',
+              kind: 'video',
+              path: '/tmp/archives/默认项目/clip-02.mp4',
+              source: 'workspace',
+              sizeBytes: 2048000,
+              updatedAt: 1700000001,
+              isOutput: false,
+              durationSec: 6
+            },
+            {
+              filename: 'bgm-rain.mp3',
+              kind: 'audio',
+              path: '/tmp/archives/默认项目/bgm-rain.mp3',
+              source: 'workspace',
+              sizeBytes: 512000,
+              updatedAt: 1700000002,
+              isOutput: false,
+              durationSec: 20
+            }
+          ],
+          onComposeVideo
+        })}
+      />
+    );
+
+    expect(screen.getByLabelText('分段时间轴预览')).toBeTruthy();
+    expect(screen.getByText(/时间轴预览 · 2 段视频 · 总长约 10\.4s/)).toBeTruthy();
+
+    // Apply 9:16 preset
+    fireEvent.click(screen.getByRole('button', { name: '竖屏短视频 9:16' }));
+
+    // Open subtitle drawer, type paragraph, split by punctuation, and verify preview
+    fireEvent.click(screen.getByRole('button', { name: /添加字幕烧录与校对/ }));
+    const subInput = screen.getByPlaceholderText(/输入旁白文案/);
+    fireEvent.change(subInput, { target: { value: '雨夜穿行。霓虹闪烁！' } });
+    fireEvent.click(screen.getByRole('button', { name: /按标点断句/ }));
+
+    expect(screen.getByLabelText('多段字幕时间轴校对')).toBeTruthy();
+    expect(screen.getByText(/字幕分段校对（共 2 段/)).toBeTruthy();
+
+    // Trigger compose -> receives preset parameters + normalized subtitles
+    fireEvent.click(screen.getByRole('button', { name: /一键合成成片/ }));
+    expect(onComposeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aspectRatio: '9:16',
+        transition: 'smoothleft',
+        crossfadeSec: 0.4,
+        bgmVolume: 0.45,
+        subtitleText: '雨夜穿行。\n霓虹闪烁！'
+      })
+    );
+  });
 });

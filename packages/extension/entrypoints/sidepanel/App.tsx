@@ -2,24 +2,18 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import {
   ActionResult,
   applyCustomTools,
-  ArchiveFileEntry,
-  buildDefaultArchiveFilename,
   CreditHistoryEntry,
   CustomToolsState,
   DirectPromptLang,
   ExtensionMessage,
   matchToolByUrl,
   mergeToolConfigs,
-  NativeActionResult,
-  PageCompatibilityReport,
   QueueTargetTool,
   QuotaState,
   QuotaSyncStatus,
   RecentPromptEntry,
   RemoteRulesConfig,
-  sanitizeImportedBackup,
   splitStoryboardPrompts,
-  StorageStatus,
   StoryboardItem,
   ThemeMode,
   ToolConfig,
@@ -27,9 +21,11 @@ import {
   UsageStats
 } from '@workspace/shared';
 import { WorkspaceTab } from './components/WorkspaceTab';
+import { useArchives } from './hooks/useArchives';
 import { useProjectMedia } from './hooks/useProjectMedia';
 import { useStoryboard } from './hooks/useStoryboard';
 import { useTemplateBriefs } from './hooks/useTemplateBriefs';
+import { useToolsAndBackup } from './hooks/useToolsAndBackup';
 
 const LazyStoryboardTemplatesTab = lazy(() =>
   import('./components/StoryboardTemplatesTab').then((m) => ({
@@ -86,16 +82,9 @@ export default function App() {
   const [openToolIds, setOpenToolIds] = useState<Set<ToolId>>(() => new Set());
 
   const [draft, setDraft] = useState('');
-  const [archiveTitle, setArchiveTitle] = useState('');
   const [currentProject, setCurrentProject] = useState('默认项目');
   const [showNewProjectBar, setShowNewProjectBar] = useState(false);
   const [newProjectDraft, setNewProjectDraft] = useState('');
-
-  const [archiveProjects, setArchiveProjects] = useState<string[]>([]);
-  const [archiveFiles, setArchiveFiles] = useState<ArchiveFileEntry[]>([]);
-  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<ArchiveFileEntry | null>(null);
-  const [previewText, setPreviewText] = useState('');
 
   const [lowCreditThreshold, setLowCreditThreshold] = useState(200);
   const [autoOrganizeDownloads, setAutoOrganizeDownloads] = useState(true);
@@ -104,8 +93,6 @@ export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
   const [directPromptLang, setDirectPromptLang] = useState<DirectPromptLang>('zh');
   const [focusSearchToken, setFocusSearchToken] = useState(0);
-  const [remoteUrl, setRemoteUrl] = useState('');
-  const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
 
   const extensionVersion = useMemo(() => {
     try {
@@ -133,6 +120,8 @@ export default function App() {
   projectRef.current = currentProject;
   const lastClearedRef = useRef<{ draft: string; archiveTitle: string } | null>(null);
   const markStoryboardDoneRef = useRef<(id: string) => void>(() => {});
+  const diagnoseActiveTabRef = useRef<() => Promise<void>>(async () => {});
+  const refreshProjectMediaRef = useRef<(project: string) => Promise<unknown>>(async () => {});
   const autoSubmitRef = useRef(autoSubmitOnDispatch);
   autoSubmitRef.current = autoSubmitOnDispatch;
   const isWorkingRef = useRef(isWorking);
@@ -145,11 +134,6 @@ export default function App() {
   const enabledTools = useMemo(
     () => allTools.filter((t) => t.enabled !== false),
     [allTools]
-  );
-
-  const knownProjects = useMemo(
-    () => Array.from(new Set(['默认项目', currentProject, ...archiveProjects].filter(Boolean))),
-    [currentProject, archiveProjects]
   );
 
   const showToast = useCallback(
@@ -261,19 +245,6 @@ export default function App() {
     []
   );
 
-  const handleDiagnoseActiveTab = useCallback(async () => {
-    if (isWorkingRef.current) return;
-    setIsWorking(true);
-    const res = await sendExtMessage<NativeActionResult<PageCompatibilityReport>>({
-      type: 'DIAGNOSE_ACTIVE_TAB'
-    });
-    setIsWorking(false);
-    if (res.data) {
-      setCompatReport(res.data);
-    }
-    showToast(res.message, !res.ok);
-  }, [sendExtMessage, showToast]);
-
   const dispatchTextTo = useCallback(
     async (
       targetToolId: ToolId,
@@ -314,7 +285,7 @@ export default function App() {
                 label: '页面诊断',
                 onClick: () => {
                   setActiveTab('settings');
-                  void handleDiagnoseActiveTab();
+                  void diagnoseActiveTabRef.current();
                 }
               }
             : undefined
@@ -328,7 +299,7 @@ export default function App() {
         markStoryboardDoneRef.current(opts.markStoryboardId);
       }
     },
-    [handleDiagnoseActiveTab, sendExtMessage, showToast]
+    [sendExtMessage, showToast]
   );
 
   const switchTool = useCallback((toolId: ToolId) => {
@@ -338,29 +309,27 @@ export default function App() {
     } satisfies ExtensionMessage);
   }, []);
 
-  const refreshArchivesQuietly = useCallback(async () => {
-    const res = await sendExtMessage<
-      NativeActionResult<{ projects: string[]; files: ArchiveFileEntry[] }>
-    >({
-      type: 'NATIVE_LIST_ARCHIVES',
-      payload: {}
-    });
-    if (res.ok && res.data) {
-      setArchiveProjects(res.data.projects ?? []);
-      setArchiveFiles(res.data.files ?? []);
+  const archiveHook = useArchives({
+    currentProject,
+    draft,
+    activeToolId,
+    isWorking,
+    setIsWorking,
+    sendExtMessage,
+    showToast,
+    onStorageSynced: () => {
+      void refreshProjectMediaRef.current(projectRef.current);
     }
-    return res;
-  }, [sendExtMessage]);
+  });
+  const { refreshArchivesQuietly, refreshStorageStatus } = archiveHook;
 
-  const refreshStorageStatus = useCallback(async () => {
-    const res = await sendExtMessage<NativeActionResult<StorageStatus>>({
-      type: 'NATIVE_GET_STORAGE_STATUS'
-    });
-    if (res.ok && res.data) {
-      setStorageStatus(res.data);
-    }
-    return res;
-  }, [sendExtMessage]);
+  const knownProjects = useMemo(
+    () =>
+      Array.from(
+        new Set(['默认项目', currentProject, ...archiveHook.archiveProjects].filter(Boolean))
+      ),
+    [currentProject, archiveHook.archiveProjects]
+  );
 
   const templateHook = useTemplateBriefs({
     currentProject,
@@ -394,6 +363,35 @@ export default function App() {
     switchTool,
     showToast
   });
+  refreshProjectMediaRef.current = mediaHook.refreshProjectMedia;
+
+  const toolsHook = useToolsAndBackup({
+    allTools,
+    customToolsState,
+    setCustomToolsState,
+    lowCreditThreshold,
+    setLowCreditThreshold,
+    autoOrganizeDownloads,
+    setAutoOrganizeDownloads,
+    autoSubmitOnDispatch,
+    setAutoSubmitOnDispatch,
+    floatingDockEnabled,
+    setFloatingDockEnabled,
+    themeMode,
+    setThemeMode,
+    directPromptLang,
+    setDirectPromptLang,
+    hiddenMediaByProject: mediaHook.hiddenMediaByProject,
+    applyRestoredHiddenMedia: mediaHook.applyRestoredHiddenMedia,
+    getExportTemplateState: templateHook.getExportTemplateState,
+    applyBackupTemplateUpdates: templateHook.applyBackupTemplateUpdates,
+    isWorkingRef,
+    setIsWorking,
+    sendExtMessage,
+    showToast
+  });
+  diagnoseActiveTabRef.current = toolsHook.handleDiagnoseActiveTab;
+  const { setRemoteUrl } = toolsHook;
 
   const hydrateTemplatesRef = useRef(templateHook.hydrateTemplatesAndBriefs);
   hydrateTemplatesRef.current = templateHook.hydrateTemplatesAndBriefs;
@@ -590,7 +588,7 @@ export default function App() {
     };
     chrome.storage.onChanged.addListener(onStorageChange);
     return () => chrome.storage.onChanged.removeListener(onStorageChange);
-  }, [refreshArchivesQuietly, refreshStorageStatus, showToast]);
+  }, [refreshArchivesQuietly, refreshStorageStatus, setRemoteUrl, showToast]);
 
   useEffect(() => {
     const syncTabs = async () => {
@@ -641,21 +639,21 @@ export default function App() {
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
     draftDirtyRef.current = false;
     setDraft(saved.draft);
-    setArchiveTitle(saved.archiveTitle);
+    archiveHook.setArchiveTitle(saved.archiveTitle);
     chrome.storage.local.set({ draftPrompt: saved.draft });
     lastClearedRef.current = null;
   };
 
   const clearDraft = () => {
     if (draft.trim()) {
-      lastClearedRef.current = { draft, archiveTitle };
+      lastClearedRef.current = { draft, archiveTitle: archiveHook.archiveTitle };
       showToast('已清空草稿', false, {
         label: '撤销',
         onClick: restoreClearedDraft
       });
     }
     setDraft('');
-    setArchiveTitle('');
+    archiveHook.setArchiveTitle('');
     draftDirtyRef.current = false;
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
     chrome.storage.local.set({ draftPrompt: '' });
@@ -729,28 +727,6 @@ export default function App() {
     }
   };
 
-  const archiveLocally = async () => {
-    if (!draft.trim() || isWorking) return;
-    setIsWorking(true);
-    const cleanTitle = archiveTitle.trim();
-    const filename = cleanTitle
-      ? cleanTitle.endsWith('.md') || cleanTitle.endsWith('.txt')
-        ? cleanTitle
-        : `${cleanTitle}.md`
-      : buildDefaultArchiveFilename(draft, activeToolId);
-
-    const res = await sendExtMessage({
-      type: 'NATIVE_ARCHIVE',
-      payload: { project: currentProject, filename, content: draft }
-    });
-    setIsWorking(false);
-    if (res.ok) {
-      setArchiveTitle('');
-      void refreshArchivesQuietly();
-    }
-    showToast(res.message, !res.ok);
-  };
-
   const handleProjectChange = (project: string) => {
     const clean = project.trim();
     if (!clean) return;
@@ -772,154 +748,6 @@ export default function App() {
     showToast(`已切换至项目：${clean}`);
   };
 
-  const handleRefreshArchives = async () => {
-    setIsWorking(true);
-    const res = await refreshArchivesQuietly();
-    setIsWorking(false);
-    if (!res.ok) {
-      showToast(res.message, true);
-      return;
-    }
-    showToast(`已加载 ${res.data?.files?.length ?? 0} 个归档文件`);
-  };
-
-  const handleReadArchive = async (entry: ArchiveFileEntry) => {
-    setIsWorking(true);
-    const res = await sendExtMessage<NativeActionResult<{ content: string }>>({
-      type: 'NATIVE_READ_ARCHIVE',
-      payload: { project: entry.project, filename: entry.filename }
-    });
-    setIsWorking(false);
-    if (!res.ok || !res.data) {
-      showToast(res.message, true);
-      return;
-    }
-    setPreviewTarget(entry);
-    setPreviewText(res.data.content);
-  };
-
-  const handleDeleteArchive = async (entry: ArchiveFileEntry) => {
-    setIsWorking(true);
-    const res = await sendExtMessage({
-      type: 'NATIVE_DELETE_ARCHIVE',
-      payload: { project: entry.project, filename: entry.filename }
-    });
-    setIsWorking(false);
-    if (!res.ok) {
-      showToast(res.message, true);
-      return;
-    }
-    if (previewTarget?.project === entry.project && previewTarget?.filename === entry.filename) {
-      setPreviewTarget(null);
-      setPreviewText('');
-    }
-    setArchiveFiles((prev) =>
-      prev.filter((f) => !(f.project === entry.project && f.filename === entry.filename))
-    );
-    showToast(res.message);
-  };
-
-  const handleOpenArchiveDir = async (project?: string) => {
-    const res = await sendExtMessage({
-      type: 'NATIVE_OPEN_ARCHIVE_DIR',
-      payload: project ? { project } : {}
-    });
-    showToast(res.message, !res.ok);
-  };
-
-  const handleUpdateStorageSettings = async (syncEnabled: boolean, moveDownloads: boolean) => {
-    setIsWorking(true);
-    const res = await sendExtMessage<NativeActionResult<StorageStatus>>({
-      type: 'NATIVE_SET_STORAGE_SETTINGS',
-      payload: { syncEnabled, moveDownloads }
-    });
-    setIsWorking(false);
-    if (res.ok && res.data) {
-      setStorageStatus(res.data);
-      void refreshArchivesQuietly();
-      void mediaHook.refreshProjectMedia(currentProject);
-    }
-    showToast(res.message, !res.ok);
-  };
-
-  const updateCustomToolsState = (next: CustomToolsState) => {
-    setCustomToolsState(next);
-    chrome.storage.local.set({ customToolsState: next });
-  };
-
-  const handleToggleToolVisibility = (toolId: ToolId) => {
-    const hidden = new Set(customToolsState.hiddenIds ?? []);
-    if (hidden.has(toolId)) {
-      hidden.delete(toolId);
-    } else {
-      hidden.add(toolId);
-    }
-    updateCustomToolsState({ ...customToolsState, hiddenIds: Array.from(hidden) });
-  };
-
-  const handleMoveTool = (toolId: ToolId, direction: -1 | 1) => {
-    const currentOrder = allTools.map((t) => t.id);
-    const idx = currentOrder.indexOf(toolId);
-    const targetIdx = idx + direction;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= currentOrder.length) return;
-    [currentOrder[idx], currentOrder[targetIdx]] = [currentOrder[targetIdx], currentOrder[idx]];
-    updateCustomToolsState({ ...customToolsState, order: currentOrder });
-  };
-
-  const handleAddCustomTool = async (
-    name: string,
-    url: string,
-    urlPrefixes?: string[],
-    supportsPromptDispatch = true
-  ) => {
-    let normalizedUrl = url;
-    if (!/^https?:\/\//i.test(normalizedUrl)) {
-      normalizedUrl = `https://${normalizedUrl}`;
-    }
-    try {
-      const parsed = new URL(normalizedUrl);
-      const originPrefix = `${parsed.protocol}//${parsed.host}`;
-      try {
-        await chrome.permissions?.request?.({ origins: [`${originPrefix}/*`] });
-      } catch {
-        // 忽略权限请求弹窗被拒绝或当前环境不支持的情况
-      }
-      const newTool: ToolConfig = {
-        id: `custom-${Date.now()}`,
-        name,
-        urlPrefixes: urlPrefixes?.length ? urlPrefixes : [originPrefix],
-        defaultUrl: parsed.toString(),
-        supportsPromptDispatch,
-        isCustom: true,
-        quotaRule: { fallbackText: '自定义在线' }
-      };
-      const nextCustom = [...(customToolsState.customTools ?? []), newTool];
-      updateCustomToolsState({ ...customToolsState, customTools: nextCustom });
-      showToast(`已添加工具：${name}`);
-    } catch {
-      showToast('网址格式无效，请检查后重试', true);
-    }
-  };
-
-  const handleDeleteCustomTool = (toolId: ToolId) => {
-    const nextCustom = (customToolsState.customTools ?? []).filter((t) => t.id !== toolId);
-    const nextOrder = (customToolsState.order ?? []).filter((id) => id !== toolId);
-    const nextHidden = (customToolsState.hiddenIds ?? []).filter((id) => id !== toolId);
-    updateCustomToolsState({
-      customTools: nextCustom,
-      order: nextOrder,
-      hiddenIds: nextHidden
-    });
-  };
-
-  const syncRules = async () => {
-    if (isWorking) return;
-    setIsWorking(true);
-    const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url: remoteUrl } });
-    setIsWorking(false);
-    showToast(res.message, !res.ok);
-  };
-
   const handleOpenChromeUrl = async (url: ChromeInternalUrl) => {
     const res = await sendExtMessage({ type: 'OPEN_CHROME_URL', payload: { url } });
     if (!res.ok) showToast(res.message, true);
@@ -933,86 +761,7 @@ export default function App() {
     }
   };
 
-  const handleCopyCompatReport = async () => {
-    if (!compatReport) return;
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(compatReport, null, 2));
-      showToast('已复制页面诊断报告 JSON');
-    } catch {
-      showToast('剪贴板写入失败，请手动复制', true);
-    }
-  };
-
-  const handleExportBackup = () => {
-    const templateState = templateHook.getExportTemplateState();
-    const payload = {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      ...templateState,
-      hiddenMediaByProject: mediaHook.hiddenMediaByProject,
-      customToolsState,
-      lowCreditThreshold,
-      autoOrganizeDownloads,
-      autoSubmitOnDispatch,
-      floatingDockEnabled,
-      themeMode,
-      directPromptLang,
-      remoteUrl
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `google-ai-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('已导出工作台完整配置备份 JSON (v2)');
-  };
-
-  const handleImportBackup = (jsonText: string) => {
-    try {
-      const parsed = JSON.parse(jsonText) as unknown;
-      const updates = sanitizeImportedBackup(parsed);
-      if (!updates) {
-        showToast('配置文件格式无效', true);
-        return;
-      }
-      if (Object.keys(updates).length === 0) {
-        showToast('备份文件中未包含可导入的有效配置项', true);
-        return;
-      }
-      templateHook.applyBackupTemplateUpdates(updates);
-      if (updates.hiddenMediaByProject) {
-        mediaHook.applyRestoredHiddenMedia(updates.hiddenMediaByProject);
-      }
-      if (updates.customToolsState) setCustomToolsState(updates.customToolsState);
-      if (typeof updates.lowCreditThreshold === 'number') {
-        setLowCreditThreshold(updates.lowCreditThreshold);
-      }
-      if (typeof updates.autoOrganizeDownloads === 'boolean') {
-        setAutoOrganizeDownloads(updates.autoOrganizeDownloads);
-      }
-      if (typeof updates.autoSubmitOnDispatch === 'boolean') {
-        setAutoSubmitOnDispatch(updates.autoSubmitOnDispatch);
-      }
-      if (typeof updates.floatingDockEnabled === 'boolean') {
-        setFloatingDockEnabled(updates.floatingDockEnabled);
-      }
-      if (updates.themeMode) {
-        setThemeMode(updates.themeMode);
-      }
-      if (updates.directPromptLang) {
-        setDirectPromptLang(updates.directPromptLang);
-      }
-      if (typeof updates.remoteRulesUrl === 'string') {
-        setRemoteUrl(updates.remoteRulesUrl);
-      }
-      chrome.storage.local.set(updates);
-      showToast('已恢复工作台配置备份');
-    } catch {
-      showToast('解析备份 JSON 失败，请检查文件是否损坏', true);
-    }
-  };
+  const handleCopyCompatReport = toolsHook.handleCopyCompatReport;
 
   const pendingStoryboardCount = useMemo(
     () => storyboardHook.storyboardItems.filter((s) => !s.done).length,
@@ -1134,7 +883,7 @@ export default function App() {
           className={`tab-btn${activeTab === 'archives' ? ' is-active' : ''}`}
           onClick={() => {
             setActiveTab('archives');
-            if (archiveFiles.length === 0) void handleRefreshArchives();
+            if (archiveHook.archiveFiles.length === 0) void archiveHook.handleRefreshArchives();
             void mediaHook.refreshProjectMedia(currentProject);
           }}
         >
@@ -1193,10 +942,10 @@ export default function App() {
           lowCreditThreshold={lowCreditThreshold}
           autoSubmitOnDispatch={autoSubmitOnDispatch}
           draft={draft}
-          archiveTitle={archiveTitle}
+          archiveTitle={archiveHook.archiveTitle}
           isWorking={isWorking}
           onDraftChange={handleDraftChange}
-          onArchiveTitleChange={setArchiveTitle}
+          onArchiveTitleChange={archiveHook.setArchiveTitle}
           onClearDraft={clearDraft}
           onSwitchTool={switchTool}
           onRefreshQuota={refreshQuota}
@@ -1211,7 +960,7 @@ export default function App() {
             setAutoSubmitOnDispatch(v);
             chrome.storage.local.set({ autoSubmitOnDispatch: v });
           }}
-          onArchiveLocally={archiveLocally}
+          onArchiveLocally={archiveHook.archiveLocally}
           onSplitAndOpenStoryboard={() => storyboardHook.splitDraftIntoStoryboard(true, 'replace')}
           onOpenStoryboardTab={() => setActiveTab('storyboard')}
           onOpenArchivesTab={() => setActiveTab('archives')}
@@ -1275,14 +1024,14 @@ export default function App() {
           <LazyArchivesTab
             currentProject={currentProject}
             draft={draft}
-            files={archiveFiles}
+            files={archiveHook.archiveFiles}
             media={mediaHook.visibleProjectMedia}
             hiddenMedia={mediaHook.hiddenProjectMedia}
             recentDownloads={mediaHook.recentDownloads}
-            storageStatus={storageStatus}
+            storageStatus={archiveHook.storageStatus}
             lastComposedOutput={mediaHook.lastComposedOutput}
-            previewText={previewText}
-            previewTarget={previewTarget}
+            previewText={archiveHook.previewText}
+            previewTarget={archiveHook.previewTarget}
             creditHistory={creditHistory}
             tools={allTools}
             isWorking={isWorking}
@@ -1290,7 +1039,7 @@ export default function App() {
             composeProgress={mediaHook.composeProgress}
             audioPreview={mediaHook.audioPreview}
             isProcessingAudio={mediaHook.isProcessingAudio}
-            onRefreshArchives={handleRefreshArchives}
+            onRefreshArchives={archiveHook.handleRefreshArchives}
             onRefreshMedia={() => void mediaHook.refreshProjectMedia(currentProject)}
             onComposeVideo={mediaHook.handleComposeVideo}
             onComposeImageVideo={mediaHook.handleComposeImageVideo}
@@ -1308,9 +1057,9 @@ export default function App() {
             onScanRecentDownloads={mediaHook.handleScanRecentDownloads}
             onImportDownload={mediaHook.handleImportDownload}
             onOpenColabComposer={mediaHook.handleOpenColabComposer}
-            onReadArchive={handleReadArchive}
-            onDeleteArchive={handleDeleteArchive}
-            onOpenArchiveDir={handleOpenArchiveDir}
+            onReadArchive={archiveHook.handleReadArchive}
+            onDeleteArchive={archiveHook.handleDeleteArchive}
+            onOpenArchiveDir={archiveHook.handleOpenArchiveDir}
             onLoadPreviewToDraft={(content) => {
               setDraft(content);
               chrome.storage.local.set({ draftPrompt: content });
@@ -1326,15 +1075,15 @@ export default function App() {
           <LazySettingsTab
             allTools={allTools}
             extensionVersion={extensionVersion}
-            compatReport={compatReport}
+            compatReport={toolsHook.compatReport}
             lowCreditThreshold={lowCreditThreshold}
             autoOrganizeDownloads={autoOrganizeDownloads}
             autoSubmitOnDispatch={autoSubmitOnDispatch}
             floatingDockEnabled={floatingDockEnabled}
             themeMode={themeMode}
             directPromptLang={directPromptLang}
-            remoteUrl={remoteUrl}
-            storageStatus={storageStatus}
+            remoteUrl={toolsHook.remoteUrl}
+            storageStatus={archiveHook.storageStatus}
             isWorking={isWorking}
             onThresholdChange={(v) => {
               setLowCreditThreshold(v);
@@ -1360,20 +1109,20 @@ export default function App() {
               setDirectPromptLang(lang);
               chrome.storage.local.set({ directPromptLang: lang });
             }}
-            onToggleToolVisibility={handleToggleToolVisibility}
-            onMoveTool={handleMoveTool}
-            onAddCustomTool={handleAddCustomTool}
-            onDeleteCustomTool={handleDeleteCustomTool}
-            onRemoteUrlChange={setRemoteUrl}
-            onSyncRules={syncRules}
-            onUpdateStorageSettings={handleUpdateStorageSettings}
+            onToggleToolVisibility={toolsHook.handleToggleToolVisibility}
+            onMoveTool={toolsHook.handleMoveTool}
+            onAddCustomTool={toolsHook.handleAddCustomTool}
+            onDeleteCustomTool={toolsHook.handleDeleteCustomTool}
+            onRemoteUrlChange={toolsHook.setRemoteUrl}
+            onSyncRules={toolsHook.syncRules}
+            onUpdateStorageSettings={archiveHook.handleUpdateStorageSettings}
             onRefreshStorageStatus={() => void refreshStorageStatus()}
             onOpenChromeUrl={handleOpenChromeUrl}
-            onDiagnoseActiveTab={handleDiagnoseActiveTab}
+            onDiagnoseActiveTab={toolsHook.handleDiagnoseActiveTab}
             onReloadExtension={handleReloadExtension}
             onCopyCompatReport={handleCopyCompatReport}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
+            onExportBackup={toolsHook.handleExportBackup}
+            onImportBackup={toolsHook.handleImportBackup}
           />
         </Suspense>
       )}

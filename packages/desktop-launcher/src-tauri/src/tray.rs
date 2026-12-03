@@ -22,6 +22,8 @@ pub(crate) fn setup_tray_and_shortcuts(app: &tauri::App) {
         Ok(flow_item),
         Ok(music_item),
         Ok(aistudio_item),
+        Ok(colab_item),
+        Ok(all_item),
         Ok(archive_item),
         Ok(quit_item),
     ) = (
@@ -32,6 +34,8 @@ pub(crate) fn setup_tray_and_shortcuts(app: &tauri::App) {
         MenuItem::with_id(app, "open_flow", "打开 Flow (图/视频)", true, None::<&str>),
         MenuItem::with_id(app, "open_flowmusic", "打开 Flow Music", true, None::<&str>),
         MenuItem::with_id(app, "open_aistudio", "打开 AI Studio (配音)", true, None::<&str>),
+        MenuItem::with_id(app, "open_colab", "打开 Colab (剪辑)", true, None::<&str>),
+        MenuItem::with_id(app, "open_all", "一键全开核心工具", true, None::<&str>),
         MenuItem::with_id(app, "open_archive", "打开归档目录", true, None::<&str>),
         MenuItem::with_id(app, "quit", "退出", true, None::<&str>),
     ) {
@@ -45,6 +49,8 @@ pub(crate) fn setup_tray_and_shortcuts(app: &tauri::App) {
                 &flow_item,
                 &music_item,
                 &aistudio_item,
+                &colab_item,
+                &all_item,
                 &archive_item,
                 &quit_item,
             ],
@@ -91,6 +97,20 @@ pub(crate) fn setup_tray_and_shortcuts(app: &tauri::App) {
                             app.clone(),
                             "default-pro".to_string(),
                             Some("aistudio".to_string()),
+                        );
+                    }
+                    "open_colab" => {
+                        let _ = launch_workspace(
+                            app.clone(),
+                            "default-pro".to_string(),
+                            Some("colab".to_string()),
+                        );
+                    }
+                    "open_all" => {
+                        let _ = launch_workspace(
+                            app.clone(),
+                            "default-pro".to_string(),
+                            Some("all".to_string()),
                         );
                     }
                     "open_archive" => {
