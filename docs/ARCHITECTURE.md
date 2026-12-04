@@ -40,20 +40,23 @@
 +-----------------------------------------------------------------------+
 |  Layer 3: Chrome MV3 扩展与 Side Panel (packages/extension)           |
 |  - background/: 模块化 Service Worker 网关                             |
+|    * message-guard.ts / message-router.ts (来源校验与消息分发)         |
 |    * quota-sync.ts (chrome.storage.session + alarms 挂起补偿同步)      |
 |    * native-bridge.ts (startStreamingCompose 长连接流式转发与取消控制) |
 |    * download-tracker.ts / prompt-dispatcher.ts / context-menus.ts    |
 |  - sidepanel/hooks/: 领域状态解耦与多窗口 storage.onChanged 同步       |
+|    * useWorkspaceStorageSync / useDraft / useDispatchText             |
 |    * useTemplateBriefs.ts (按项目简报、300ms防抖+失焦落盘、方案预设)   |
 |    * useStoryboard.ts (分镜队列持久化和 queueTargetTool 目标记忆)      |
 |    * useProjectMedia.ts (流式合成进度、取消、Blob 音频试听、裁剪导出)  |
 |  - sidepanel/: App.tsx (React.lazy 路由分包 + 暗/浅/系统主题 + ⌘K/⌘↵)  |
-|    * components/storyboard/* & components/archives/* 模块化子组件      |
+|    * components/{panes,storyboard,archives,archives/composer}/*        |
 +-----------------------------------+-----------------------------------+
                                     | Chrome Extension Messaging
                                     v
 +-----------------------------------------------------------------------+
-|  Layer 2: 网页适配与悬浮胶囊层 (packages/extension/adapters)          |
+|  Layer 2: 网页适配与悬浮胶囊层 (packages/extension/{content,adapters})|
+|  - content/: 内容脚本主流程、工具绑定与额度上报、胶囊控制、消息处理   |
 |  - BaseToolAdapter + dom-input.ts: 零重排 DOM 提取与兼容性报告诊断    |
 |  - spa-location-watcher.ts: 优先零轮询 Navigation API (navigatesuccess)|
 |  - floating-dock.ts: 闭式 Shadow DOM (data-gaw-ui) 右侧悬浮快切胶囊   |
@@ -106,6 +109,11 @@
 4. **Native Messaging 安全加固与原子操作**
    - 全流程强制通过 `sanitize_filename()`、`validate_existing_filename()` 与 `check_canonical_under()` 阻断 `../` 路径穿越与符号链接逃逸；stdio 收发严格限制 10MB 输入 / 1MB 输出；文件写盘及 FFmpeg 合成均先写入唯一临时文件再 `rename`，配合超时强杀隔离与 1MB 滚动诊断日志。
    - 媒体列表删除默认采用非破坏式清单移出（`hiddenMediaByProject`），保留原始素材文件不被误删，可随时撤销恢复。
-5. **可复现构建、严格 CSP 与跨平台持续集成**
+5. **不可信输入的信任边界**
+   - 后台消息路由先校验来源：网页内容脚本只能发送 `UPDATE_QUOTA`、`INCREMENT_USAGE`、`SWITCH_TOOL`、`OPEN_ALL_TOOLS`，其余操作（含全部原生宿主调用）仅接受扩展自身页面。
+   - 远程规则只能把内置工具指向 `TRUSTED_BUILTIN_HOSTS` 内的 HTTPS 主机；远程或导入的额度正则须通过 `isSafeRegexPattern()` 静态检查。
+   - 导入备份经字段白名单与数量/长度上限清洗，自定义工具不能顶替内置 ID；备份中的远程规则地址需用户在设置页确认后才启用。
+   - `SYNC_MEDIA_FILE` 的源文件限定在「下载」目录、当前归档目录或 `GoogleAIWorkspace` 目录内。
+6. **可复现构建、严格 CSP 与跨平台持续集成**
    - `packages/extension/wxt.config.ts` 默认在 `version_name` 追加本地构建时间戳以便核对热更新覆盖是否成功；在 CI 或设置 `REPRODUCIBLE_BUILD=1` 时省略动态时间戳以生成确定性 Manifest（仅保留 `"version": "3.0.0"`），并由 `pnpm smoke:ext`（`scripts/smoke-check-extension.mjs`）校验 Manifest 权限、图标与 `React.lazy` 分片产物。
-   - `packages/desktop-launcher/src-tauri/tauri.conf.json` 显式启用严格 CSP（`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`），`.github/workflows/ci.yml` 在 Linux / macOS / Windows 三平台矩阵运行 `clippy -D warnings` 与 `cargo test`，`release.yml` 在 tag 推送时自动输出确定性扩展包与桌面端 Draft Release。
+   - `packages/desktop-launcher/src-tauri/tauri.conf.json` 显式启用严格 CSP（`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`），`.github/workflows/ci.yml` 在 Linux / macOS / Windows 三平台矩阵运行 `clippy -D warnings` 与 `cargo test`，并单独执行 `cargo audit`；Actions 固定到提交 SHA、Rust 工具链固定版本，由 Dependabot 提出升级，`release.yml` 在 tag 推送时自动输出确定性扩展包与桌面端 Draft Release。

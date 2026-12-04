@@ -35,12 +35,12 @@ google-ai-workspace/
 │   └── install-local-app.mjs         # 安装桌面端到 /Applications 并校验 4 份扩展产物一致
 ├── packages/
 │   ├── shared/                       # 模块化共享层 (tools-utils / media-utils / template-engine / backup-sanitizer)
-│   ├── extension/                    # Chrome MV3 扩展 (background/* + adapters/spa-location-watcher + sidepanel/storyboard|archives)
+│   ├── extension/                    # Chrome MV3 扩展 (background/* + content/* + adapters/* + sidepanel/hooks|components)
 │   └── desktop-launcher/
 │       ├── native-host/              # 模块化 Rust Native Host (streaming FFmpeg compose/cancel + read_media_chunk + process_audio)
 │       └── src-tauri/                # 模块化 Tauri v2 桌面启动器 (models/storage/process/chrome_prefs/native_sync/commands/tray)
-├── eslint.config.mjs                 # ESLint 9 Flat Config (typescript-eslint + react-hooks)
-├── vitest.config.ts                  # Happy-DOM 单元测试与 React UI 组件测试配置
+├── eslint.config.mjs                 # ESLint 10 Flat Config (typescript-eslint + react-hooks)
+├── vitest.config.mts                 # Happy-DOM 单元测试与 React UI 组件测试配置
 └── package.json
 ```
 
@@ -68,7 +68,7 @@ pnpm dev:ext       # 仅调试 Chrome 扩展（开启 HMR 热更新）
 ### 3. 首次启动与绑定（仅需操作一次）
 
 1. 在启动器中点击主账号 **“启动”**，打开独立配置目录的真实 Chrome 窗口并登录 Google AI Pro 账号。
-2. 如新版 Chrome 未自动挂载 `--load-extension`，点击启动器 **“打开扩展构建目录”**，在 `chrome://extensions` 开启开发者模式后加载该目录（配置目录持久化后无需重复登录）。
+2. 正式版 Google Chrome 137+ 已忽略 `--load-extension`（Chromium / Chrome for Testing 仍支持）。首次使用请点击启动器 **“打开扩展目录”**，在 `chrome://extensions` 开启开发者模式后加载该目录（配置目录持久化后无需重复登录）。
 3. 复制扩展 ID 粘贴回启动器并点击 **“绑定通道”**，完成 `NativeMessagingHosts` 注册。
 
 ### 4. 代码检查、测试、可复现构建与本机同步安装
