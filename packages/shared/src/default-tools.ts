@@ -1,5 +1,13 @@
 import { ToolConfig } from './types';
 
+/**
+ * 额度文案：英文原文、Flow 中文界面的「Google Flow 点数」，以及 Chrome 整页翻译后的
+ * 「学分 / 信用点」。裸「点数」不匹配，避免把生成消耗当成余额。
+ * 页面文本已折叠空白，用 ` ?` 即可，同时控制无界量词数量以通过 isSafeRegexPattern。
+ */
+const CREDIT_BALANCE_REGEX =
+  '(?:(?:(?:AI ?)?credits?|积分|余额|学分) ?[:：]? ?(\\d[\\d,]*)|(\\d[\\d,]*) ?(?:个 ?)?(?:(?:Google )?Flow ?(?:credits?|点数)|(?:AI ?)?(?:credits?|积分)|AI ?点数|学分|信用点数?))';
+
 export const DEFAULT_TOOLS: ToolConfig[] = [
   {
     id: 'gemini',
@@ -49,6 +57,7 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
         '[data-testid="credits-balance"]',
         '[aria-label*="credit" i]',
         '[aria-label*="积分"]',
+        '[aria-label*="点数"]',
         '[title*="credit" i]',
         'header button',
         'header span'
@@ -61,8 +70,7 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
         '[role="dialog"]',
         'aside'
       ],
-      regex:
-        '(?:(?:(?:AI\\s*)?credits?|积分|余额)\\s*[:：]?\\s*(\\d[\\d,]*)|(\\d[\\d,]*)\\s*(?:AI\\s*)?(?:credits?|积分))',
+      regex: CREDIT_BALANCE_REGEX,
       format: '剩余: $1 积分',
       fallbackText: '等待同步积分'
     }
@@ -81,10 +89,13 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
     promptInputSelector:
       'textarea, [contenteditable="plaintext-only"], [contenteditable="true"], [contenteditable=""], [role="textbox"], input[type="text"]',
     quotaRule: {
+      // 余额只出现在账号菜单项里（侧栏钻石按钮上的数字不是余额）
+      exactSelectors: ['[role="menuitem"]'],
       selectors: [
         '[data-testid="credits-balance"]',
         '[aria-label*="credit" i]',
         '[aria-label*="积分"]',
+        '[aria-label*="点数"]',
         '[title*="credit" i]',
         'header button',
         'header span'
@@ -97,8 +108,7 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
         '[role="dialog"]',
         'aside'
       ],
-      regex:
-        '(?:(?:(?:AI\\s*)?credits?|积分|余额)\\s*[:：]?\\s*(\\d[\\d,]*)|(\\d[\\d,]*)\\s*(?:AI\\s*)?(?:credits?|积分))',
+      regex: CREDIT_BALANCE_REGEX,
       format: '剩余: $1 积分',
       fallbackText: '等待同步积分'
     }

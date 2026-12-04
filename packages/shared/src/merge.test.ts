@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TOOLS } from './default-rules';
 import { matchToolByUrl, mergeToolConfigs, validateRemoteRulesConfig } from './merge';
+import { isSafeRegexPattern } from './regex-safety';
 
 describe('DEFAULT_TOOLS', () => {
   it('uses updated Flow Music canonical domains', () => {
@@ -37,6 +38,22 @@ describe('matchToolByUrl', () => {
 });
 
 describe('mergeToolConfigs', () => {
+  it('keeps built-in quota rules safe and lets remote rules override exact selectors', () => {
+    for (const tool of DEFAULT_TOOLS) {
+      if (tool.quotaRule.regex) expect(isSafeRegexPattern(tool.quotaRule.regex)).toBe(true);
+    }
+    const merged = mergeToolConfigs({
+      version: 'x',
+      tools: { flowmusic: { quotaRule: { exactSelectors: ['.balance'] } } }
+    } as never);
+    expect(merged.find((t) => t.id === 'flowmusic')?.quotaRule.exactSelectors).toEqual([
+      '.balance'
+    ]);
+    expect(
+      validateRemoteRulesConfig({ tools: { flow: { quotaRule: { exactSelectors: [1] } } } }).ok
+    ).toBe(false);
+  });
+
   it('falls back safely when remoteRules is missing or malformed', () => {
     expect(mergeToolConfigs(undefined)).toEqual(DEFAULT_TOOLS);
     expect(mergeToolConfigs(null)).toEqual(DEFAULT_TOOLS);

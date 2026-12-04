@@ -158,4 +158,25 @@ describe('runtime message router', () => {
     await settle();
     expect(store.quotas).toEqual({ flow: state });
   });
+
+  it('keeps the last known balance when a page cannot currently show it', async () => {
+    const { send, settle } = setup();
+    const known = { text: '剩余: 100 积分', status: 'ok', updatedAt: 1, numericValue: 100 };
+    const hidden = { text: '等待同步积分', status: 'unknown', updatedAt: 2 };
+
+    send({ type: 'UPDATE_QUOTA', payload: { toolId: 'flow', state: hidden } }, contentSender);
+    await settle();
+    expect(store.quotas).toEqual({ flow: hidden });
+
+    send({ type: 'UPDATE_QUOTA', payload: { toolId: 'flow', state: known } }, contentSender);
+    await settle();
+    send({ type: 'UPDATE_QUOTA', payload: { toolId: 'flow', state: hidden } }, contentSender);
+    await settle();
+    expect(store.quotas).toEqual({ flow: known });
+
+    const broken = { ...hidden, status: 'error' };
+    send({ type: 'UPDATE_QUOTA', payload: { toolId: 'flow', state: broken } }, contentSender);
+    await settle();
+    expect(store.quotas).toEqual({ flow: broken });
+  });
 });

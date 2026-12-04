@@ -39,9 +39,18 @@ export function createContentMessageListener({
   const scrapeQuotaNow = async (sendResponse: Respond) => {
     await ensureMatched();
     const state = binding.reportQuotaIfChanged(true);
-    sendResponse(
-      state ? { ok: true, message: state.text } : { ok: false, message: '当前页面未匹配工具规则' }
-    );
+    if (!state) {
+      sendResponse({ ok: false, message: '当前页面未匹配工具规则' });
+      return;
+    }
+    if (state.status !== 'ok' && binding.adapter?.hasActiveQuotaRule()) {
+      sendResponse({
+        ok: false,
+        message: `${binding.effectiveConfig().name} 页面当前没有显示额度，打开账号菜单后会自动同步`
+      });
+      return;
+    }
+    sendResponse({ ok: true, message: state.text });
   };
 
   const inspectCompatibility = async (sendResponse: Respond) => {

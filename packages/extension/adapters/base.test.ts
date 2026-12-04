@@ -144,3 +144,58 @@ describe('BaseToolAdapter', () => {
     expect(result.numericValue).toBe(320);
   });
 });
+
+describe('BaseToolAdapter with the real Flow / Flow Music balance panels', () => {
+  const flow = new BaseToolAdapter(DEFAULT_TOOLS.find((t) => t.id === 'flow')!);
+  const flowMusic = new BaseToolAdapter(DEFAULT_TOOLS.find((t) => t.id === 'flowmusic')!);
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    '496 个 Google Flow 点数',
+    '496 Google Flow 点数',
+    '496 Google Flow credits',
+    '496 AI 点数'
+  ])('reads the Flow account panel wording "%s"', (wording) => {
+    document.body.innerHTML = `
+      <div role="dialog" aria-label="账号设置">
+        <div role="group" aria-label="点数显示"><a href="#">${wording}</a><p>重置时间：12月18日</p></div>
+      </div>
+    `;
+    expect(flow.scrapeQuota(document)).toMatchObject({ status: 'ok', numericValue: 496 });
+  });
+
+  it('does not treat a Flow generation cost as the balance', () => {
+    document.body.innerHTML = `<div role="dialog">生成将使用 20 个点数</div>`;
+    expect(flow.scrapeQuota(document).status).toBe('unknown');
+  });
+
+  it.each([
+    '10630 credits',
+    '10,630 credits',
+    '10630 学分',
+    '10630 积分',
+    '10630 个信用点'
+  ])('reads the Flow Music account menu item "%s"', (wording) => {
+    document.body.innerHTML = `
+      <aside><button>9</button></aside>
+      <div role="menu">
+        <div role="menuitem">Account settings</div>
+        <a href="#"><div role="menuitem"><svg></svg><font><font>${wording}</font></font></div></a>
+      </div>
+    `;
+    const result = flowMusic.scrapeQuota(document);
+    expect(result.status).toBe('ok');
+    expect(result.numericValue).toBe(10630);
+  });
+
+  it('ignores the sidebar gem count and menu items that merely mention credits', () => {
+    document.body.innerHTML = `
+      <aside><button>9</button></aside>
+      <div role="menu"><div role="menuitem">Create a video for 20 credits</div></div>
+    `;
+    expect(flowMusic.scrapeQuota(document).status).toBe('unknown');
+  });
+});

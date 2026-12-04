@@ -60,6 +60,8 @@ function sanitizeQuotaRulePatch(rawRule: unknown): Partial<QuotaRule> {
   const clean: Partial<QuotaRule> = {};
   const selectors = sanitizeStringArray(rawRule.selectors, 512);
   if (selectors) clean.selectors = selectors;
+  const exact = sanitizeStringArray(rawRule.exactSelectors, 512);
+  if (exact) clean.exactSelectors = exact;
   const fallbacks = sanitizeStringArray(rawRule.fallbackContainerSelectors, 512);
   if (fallbacks) clean.fallbackContainerSelectors = fallbacks;
   if (isValidNonEmptyString(rawRule.regex, 256) && isSafeRegexPattern(rawRule.regex)) {
@@ -195,6 +197,15 @@ export function validateRemoteRulesConfig(raw: unknown): RemoteRulesValidationRe
         );
         if (!checked.ok) return checked;
         cleanRule.selectors = checked.value;
+      }
+      if (patch.quotaRule.exactSelectors !== undefined) {
+        const checked = validateStringArrayField(
+          patch.quotaRule.exactSelectors,
+          `工具 ${id} 的 quotaRule.exactSelectors`,
+          512
+        );
+        if (!checked.ok) return checked;
+        cleanRule.exactSelectors = checked.value;
       }
       if (patch.quotaRule.fallbackContainerSelectors !== undefined) {
         const checked = validateStringArrayField(

@@ -64,7 +64,7 @@ export class BaseToolAdapter {
   }
 
   scrapeQuota(doc: Document = document): QuotaState {
-    const { selectors, fallbackContainerSelectors, regex, format, fallbackText } =
+    const { selectors, exactSelectors, fallbackContainerSelectors, regex, format, fallbackText } =
       this.config.quotaRule;
 
     let regexObj: RegExp | null = null;
@@ -73,6 +73,29 @@ export class BaseToolAdapter {
         return { text: fallbackText, updatedAt: Date.now(), status: 'error' };
       }
       regexObj = new RegExp(regex, 'i');
+    }
+
+    const toState = (match: RegExpMatchArray): QuotaState => {
+      const captured = match[1] ?? match[2] ?? match[0];
+      return {
+        text: format ? format.replace('$1', captured) : match[0],
+        updatedAt: Date.now(),
+        status: 'ok',
+        numericValue: parseNumericBalance(captured)
+      };
+    };
+
+    // 0. 整段匹配：节点文本必须恰好就是额度，避免把「生成消耗 N」之类的长句当余额
+    if (regexObj && exactSelectors?.length) {
+      const wholeText = new RegExp(`^(?:${regexObj.source})$`, 'i');
+      for (const selector of exactSelectors) {
+        for (const node of querySelectorAllDeep(selector, doc)) {
+          for (const text of [extractVisibleText(node), node.getAttribute('aria-label')?.trim()]) {
+            const match = text?.slice(0, MAX_REGEX_INPUT_LENGTH).match(wholeText);
+            if (match) return toState(match);
+          }
+        }
+      }
     }
 
     // 1. 优先遍历精准选择器（穿透 Shadow DOM、零重排开销且跳过脚本样式节点）
@@ -95,16 +118,7 @@ export class BaseToolAdapter {
           }
 
           const match = candidateText.slice(0, MAX_REGEX_INPUT_LENGTH).match(regexObj);
-          if (match) {
-            const captured = match[1] ?? match[2] ?? match[0];
-            const formatted = format ? format.replace('$1', captured) : match[0];
-            return {
-              text: formatted,
-              updatedAt: Date.now(),
-              status: 'ok',
-              numericValue: parseNumericBalance(captured)
-            };
-          }
+          if (match) return toState(match);
         }
       }
     }
@@ -120,16 +134,7 @@ export class BaseToolAdapter {
           const rawText = extractQuotaCandidateText(container);
           if (!rawText) continue;
           const match = rawText.slice(0, MAX_REGEX_INPUT_LENGTH).match(regexObj);
-          if (match) {
-            const captured = match[1] ?? match[2] ?? match[0];
-            const formatted = format ? format.replace('$1', captured) : match[0];
-            return {
-              text: formatted,
-              updatedAt: Date.now(),
-              status: 'ok',
-              numericValue: parseNumericBalance(captured)
-            };
-          }
+          if (match) return toState(match);
         }
       }
     }

@@ -12,6 +12,8 @@ export type ToolId = BuiltinToolId | `custom-${string}` | 'fallback';
 export interface QuotaRule {
   /** 优先尝试的 CSS 选择器列表（按顺序降级，避免全文扫描） */
   selectors?: string[];
+  /** 整段文本必须恰好是额度才算命中（如账号菜单项），优先于 selectors */
+  exactSelectors?: string[];
   /** 兜底扫描时允许的容器选择器（避免扫描正文和脚本标签） */
   fallbackContainerSelectors?: string[];
   /** 从匹配文本中提取额度的正则表达式 */

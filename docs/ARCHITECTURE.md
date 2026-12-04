@@ -79,8 +79,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `gemini` | Gemini | `https://gemini.google.com/app` | `gemini.google.com` | 动态限额，标记 Pro 在线状态 |
 | `notebooklm` | NotebookLM | `https://notebook.google.com/` | `notebook.google.com`, `notebooklm.google.com` | 动态限额，标记 Pro 在线状态 |
-| `flow` | Flow (图/视频) | `https://flow.google.com/` | `flow.google.com`, `flow.google`, `labs.google/fx/tools/flow` | 精准选择器 + 正则提取 AI Credits |
-| `flowmusic` | Flow Music | `https://www.flowmusic.app/` | `www.flowmusic.app`, `flowmusic.app`, `flowmusic.google`, `flowmusic.google.com`, `labs.google/fx/tools/music-fx` | 精准选择器 + 顶栏容器正则提取 AI Credits |
+| `flow` | Flow (图/视频) | `https://flow.google.com/` | `flow.google.com`, `flow.google`, `labs.google/fx/tools/flow` | 精准选择器 + 正则提取 AI Credits（账号详情面板打开时可读） |
+| `flowmusic` | Flow Music | `https://www.flowmusic.app/` | `www.flowmusic.app`, `flowmusic.app`, `flowmusic.google`, `flowmusic.google.com`, `labs.google/fx/tools/music-fx` | 账号菜单项整句匹配 AI Credits（账号菜单打开时可读） |
 | `aistudio` | AI Studio (配音) | `https://aistudio.google.com/` | `aistudio.google.com`, `makersuite.google.com` | 免费生成语音配音与长文本 Prompt |
 | `colab` | Colab (剪辑) | `https://colab.research.google.com/` | `colab.research.google.com` | 云端算力在线（不挂载自动填表） |
 

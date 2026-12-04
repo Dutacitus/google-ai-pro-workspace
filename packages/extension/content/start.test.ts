@@ -127,6 +127,40 @@ describe('content script', () => {
     );
   });
 
+  it('tells the user to open the account menu when a balance is not visible', async () => {
+    setUrl('https://www.flowmusic.app/');
+    teardown = await startContentScript();
+    const res = await ask({ type: 'SCRAPE_QUOTA_NOW' });
+    expect(res).toMatchObject({ ok: false });
+    expect(res.message).toContain('打开账号菜单');
+  });
+
+  it('still samples quota while the page keeps mutating', async () => {
+    vi.useFakeTimers();
+    setUrl('https://www.flowmusic.app/');
+    teardown = await startContentScript();
+    await vi.advanceTimersByTimeAsync(10_000);
+    sent.length = 0;
+
+    document.body.innerHTML = '<div role="menu"><div role="menuitem">10630 credits</div></div>';
+    const clock = document.body.appendChild(document.createElement('span'));
+    // 模拟播放器计时：变动间隔短于防抖时间
+    for (let i = 0; i < 10; i++) {
+      clock.textContent = `0:0${i}`;
+      await vi.advanceTimersByTimeAsync(300);
+    }
+
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: 'UPDATE_QUOTA',
+        payload: expect.objectContaining({
+          toolId: 'flowmusic',
+          state: expect.objectContaining({ status: 'ok', numericValue: 10630 })
+        })
+      })
+    );
+  });
+
   it('reports a failure instead of hanging when page inspection throws', async () => {
     teardown = await startContentScript();
     chrome.runtime.getManifest = () => {

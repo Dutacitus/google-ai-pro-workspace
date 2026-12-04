@@ -3,7 +3,9 @@ import { BaseToolAdapter } from '../adapters/base';
 import type { ContentLifecycle, ExtensionBridge } from './extension-bridge';
 import { getFallbackConfig, loadToolsAndMatch } from './page-context';
 
-const QUOTA_MUTATION_DEBOUNCE_MS = 2000;
+const QUOTA_MUTATION_DEBOUNCE_MS = 600;
+/** 播放器计时等持续变动会不断推迟防抖，超过该时长必须采集一次 */
+const QUOTA_MUTATION_MAX_WAIT_MS = 1500;
 
 /** 当前页面匹配到的工具、适配器，以及额度的采集与上报 */
 export function createToolBinding(lifecycle: ContentLifecycle, bridge: ExtensionBridge) {
@@ -12,6 +14,7 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
   let adapter: BaseToolAdapter | null = null;
   let lastReportedKey = '';
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSince: number | undefined;
   let observer: MutationObserver | undefined;
   const initialTimers: ReturnType<typeof setTimeout>[] = [];
 
@@ -29,10 +32,20 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
   const syncObserver = () => {
     observer?.disconnect();
     observer = undefined;
+    pendingSince = undefined;
     if (lifecycle.isDead() || !adapter?.hasActiveQuotaRule() || !document.body) return;
     observer = new MutationObserver(() => {
+      const now = Date.now();
+      pendingSince ??= now;
+      const remaining = Math.max(0, pendingSince + QUOTA_MUTATION_MAX_WAIT_MS - now);
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => reportQuotaIfChanged(), QUOTA_MUTATION_DEBOUNCE_MS);
+      debounceTimer = setTimeout(
+        () => {
+          pendingSince = undefined;
+          reportQuotaIfChanged();
+        },
+        Math.min(QUOTA_MUTATION_DEBOUNCE_MS, remaining)
+      );
     });
     observer.observe(document.body, {
       childList: true,

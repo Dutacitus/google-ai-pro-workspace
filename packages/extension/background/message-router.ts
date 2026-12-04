@@ -87,6 +87,8 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
       const res = await chrome.storage.local.get(['quotas', 'creditHistory']);
       const quotas = (res.quotas as Record<string, QuotaState> | undefined) ?? {};
       const prev = quotas[toolId];
+      // 余额只在账号菜单打开时可见：读不到时保留上次读数，不用占位文案覆盖
+      if (next.status === 'unknown' && prev?.status === 'ok') return;
       quotas[toolId] = next;
 
       const updates: Record<string, unknown> = { quotas };
@@ -170,7 +172,7 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
       message:
         synced > 0
           ? `已同步 ${synced}/${openMatched} 个已打开工具的实时额度`
-          : '已打开的工具页面暂未响应，请确认页面加载完成'
+          : '未读到额度：请在 Flow / Flow Music 页面打开账号菜单后重试'
     };
   };
 
