@@ -1255,3 +1255,115 @@ fn streaming_compose_progress_and_cancel_cleanup() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn download_sync_rejects_files_outside_downloads_and_workspace() {
+    let home = temp_dir("sync_scope");
+    let archive = home.join("GoogleAIWorkspaceArchive");
+    let cases = [
+        ("Downloads/a.mp4", true),
+        ("Downloads/GoogleAIWorkspace/短片A/b.mp4", true),
+        ("CustomDownloads/GoogleAIWorkspace/短片A/c.mp4", true),
+        ("GoogleAIWorkspaceArchive/短片A/d.mp4", true),
+        ("Pictures/family.jpg", false),
+        ("Music/GoogleAIWorkspace.mp3", false),
+    ];
+    for (rel, expected) in cases {
+        let path = home.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"x").unwrap();
+        assert_eq!(
+            crate::media::is_allowed_download_source(&path, &home, &archive),
+            expected,
+            "{rel}"
+        );
+    }
+
+    let denied = crate::media::handle_sync_download_media(
+        &archive,
+        &home,
+        &home,
+        SyncMediaFilePayload {
+            source_path: home.join("Pictures/family.jpg").display().to_string(),
+            project: Some("短片A".to_string()),
+            move_file: Some(true),
+        },
+    );
+    assert!(!denied.ok);
+    assert!(home.join("Pictures/family.jpg").is_file());
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn compose_timeout_scales_with_output_duration_and_is_capped() {
+    use crate::compose::compose_timeout;
+    assert_eq!(compose_timeout(0.0), Duration::from_secs(600));
+    assert_eq!(compose_timeout(f64::NAN), Duration::from_secs(600));
+    assert_eq!(compose_timeout(120.0), Duration::from_secs(1800));
+    assert_eq!(compose_timeout(1.0e12), Duration::from_secs(4 * 60 * 60));
+}
+
+#[test]
+fn drive_running_cache_is_reused_until_expired() {
+    let app_data = temp_dir("drive_cache");
+    assert_eq!(crate::util::read_cached_drive_running(&app_data), None);
+    let fresh = crate::util::refresh_google_drive_running(&app_data);
+    assert_eq!(crate::util::read_cached_drive_running(&app_data), Some(fresh));
+    atomic_write_bytes(
+        &app_data.join("drive-running-cache.json"),
+        br#"{"running":true,"checked_at_ms":1}"#,
+    )
+    .unwrap();
+    assert_eq!(crate::util::read_cached_drive_running(&app_data), None);
+    let _ = fs::remove_dir_all(&app_data);
+}
+
+#[test]
+fn compose_subtitles_survive_special_characters_in_path_end_to_end() {
+    let Some(ffmpeg) = find_ffmpeg_bin() else {
+        return;
+    };
+    let filters = Command::new(&ffmpeg)
+        .args(["-hide_banner", "-filters"])
+        .output()
+        .unwrap();
+    if !String::from_utf8_lossy(&filters.stdout).contains(" subtitles ") {
+        return;
+    }
+
+    let base = temp_dir("srt_quote_e2e");
+    let root = base.join("O'Brien's [a], b; c=d %e");
+    let dl = base.join("downloads");
+    let proj_dir = root.join("字幕测试");
+    fs::create_dir_all(&proj_dir).unwrap();
+    fs::create_dir_all(&dl).unwrap();
+    let clip = proj_dir.join("shot.mp4");
+    let generated = Command::new(&ffmpeg)
+        .args([
+            "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1.5", "-pix_fmt", "yuv420p",
+        ])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(generated.status.success());
+
+    let resp = handle_compose_project_video(
+        &root,
+        &dl,
+        &base,
+        ComposeVideoPayload {
+            project: "字幕测试".to_string(),
+            video_filenames: vec!["shot.mp4".to_string()],
+            voiceover_filename: None,
+            audio_filename: None,
+            crossfade_sec: None,
+            bgm_volume: None,
+            transition: None,
+            aspect_ratio: None,
+            subtitle_text: Some("第一句\n第二句".to_string()),
+            stream_progress: None,
+        },
+    );
+    assert!(resp.ok, "{}", resp.message);
+    let _ = fs::remove_dir_all(&base);
+}

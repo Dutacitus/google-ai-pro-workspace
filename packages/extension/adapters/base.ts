@@ -1,4 +1,10 @@
-import { parseNumericBalance, QuotaState, ToolConfig } from '@workspace/shared';
+import {
+  isSafeRegexPattern,
+  MAX_REGEX_INPUT_LENGTH,
+  parseNumericBalance,
+  QuotaState,
+  ToolConfig
+} from '@workspace/shared';
 import { querySelectorAllDeep } from './dom-input';
 
 const DEFAULT_FALLBACK_CONTAINERS = [
@@ -63,11 +69,10 @@ export class BaseToolAdapter {
 
     let regexObj: RegExp | null = null;
     if (regex) {
-      try {
-        regexObj = new RegExp(regex, 'i');
-      } catch {
+      if (!isSafeRegexPattern(regex)) {
         return { text: fallbackText, updatedAt: Date.now(), status: 'error' };
       }
+      regexObj = new RegExp(regex, 'i');
     }
 
     // 1. 优先遍历精准选择器（穿透 Shadow DOM、零重排开销且跳过脚本样式节点）
@@ -89,7 +94,7 @@ export class BaseToolAdapter {
             };
           }
 
-          const match = candidateText.match(regexObj);
+          const match = candidateText.slice(0, MAX_REGEX_INPUT_LENGTH).match(regexObj);
           if (match) {
             const captured = match[1] ?? match[2] ?? match[0];
             const formatted = format ? format.replace('$1', captured) : match[0];
@@ -114,7 +119,7 @@ export class BaseToolAdapter {
         for (const container of nodes) {
           const rawText = extractQuotaCandidateText(container);
           if (!rawText) continue;
-          const match = rawText.match(regexObj);
+          const match = rawText.slice(0, MAX_REGEX_INPUT_LENGTH).match(regexObj);
           if (match) {
             const captured = match[1] ?? match[2] ?? match[0];
             const formatted = format ? format.replace('$1', captured) : match[0];

@@ -1139,6 +1139,10 @@ export default function App() {
             onCopyCompatReport={handleCopyCompatReport}
             onExportBackup={toolsHook.handleExportBackup}
             onImportBackup={toolsHook.handleImportBackup}
+            onImportRejected={(reason) => showToast(reason, true)}
+            pendingImportedRulesUrl={toolsHook.pendingImportedRulesUrl}
+            onConfirmImportedRulesUrl={() => void toolsHook.confirmImportedRulesUrl()}
+            onDismissImportedRulesUrl={toolsHook.dismissImportedRulesUrl}
           />
         </Suspense>
       )}

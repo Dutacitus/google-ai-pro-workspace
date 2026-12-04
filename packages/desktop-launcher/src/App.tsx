@@ -91,11 +91,11 @@ export default function App() {
   const globalShortcutText = isMac ? '⌘+Shift+G' : 'Ctrl+Shift+G';
   const goToPathHint = isMac ? '⌘+Shift+G' : '地址栏';
 
-  const report = useCallback((msg: string, isError = false) => {
+  const report = useCallback((msg: string, isError = false, sticky = false) => {
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     setStatus(msg);
     setStatusIsError(isError);
-    if (!isError) {
+    if (!isError && !sticky) {
       statusTimerRef.current = setTimeout(() => {
         setStatus('');
         statusTimerRef.current = null;
@@ -244,7 +244,9 @@ export default function App() {
         targetTool: targetTool ?? null
       });
       await init();
-      report(msg);
+      // 手动加载扩展的步骤较长，保留在状态栏直到用户关闭
+      const needsManualLoad = profiles.some((p) => p.id === profileId && !p.extension_installed);
+      report(msg, false, needsManualLoad);
     } catch (err) {
       report(String(err), true);
     }

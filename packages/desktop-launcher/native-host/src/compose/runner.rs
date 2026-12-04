@@ -1,4 +1,7 @@
-use crate::protocol::{FFMPEG_TIMEOUT, MAX_STDERR_TAIL_BYTES};
+use crate::protocol::{
+    FFMPEG_BASE_TIMEOUT, FFMPEG_MAX_TIMEOUT, FFMPEG_TIMEOUT_SECS_PER_OUTPUT_SEC,
+    MAX_STDERR_TAIL_BYTES,
+};
 use crate::util::{append_diag_log, read_tail_stream, CommandRunOutput};
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -37,6 +40,16 @@ pub(crate) fn compute_progress_percent(out_sec: f64, total_sec: f64) -> u8 {
         return 0;
     }
     ((out_sec / total_sec) * 100.0).floor().clamp(0.0, 99.0) as u8
+}
+
+/// 按成片时长放宽超时，避免长视频 / 多段高分辨率转场被固定上限强杀
+pub(crate) fn compose_timeout(total_dur: f64) -> Duration {
+    let extra = if total_dur.is_finite() && total_dur > 0.0 {
+        (total_dur * FFMPEG_TIMEOUT_SECS_PER_OUTPUT_SEC).min(FFMPEG_MAX_TIMEOUT.as_secs_f64())
+    } else {
+        0.0
+    };
+    (FFMPEG_BASE_TIMEOUT + Duration::from_secs_f64(extra)).min(FFMPEG_MAX_TIMEOUT)
 }
 
 pub(crate) fn run_ffmpeg_with_progress(
@@ -173,7 +186,7 @@ pub(crate) fn execute_ffmpeg_compose(
     let run_res = match run_ffmpeg_with_progress(
         job.ffmpeg_bin,
         job.args,
-        FFMPEG_TIMEOUT,
+        compose_timeout(job.total_dur),
         job.total_dur,
         should_cancel,
         on_progress,

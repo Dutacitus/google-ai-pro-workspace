@@ -36,7 +36,8 @@ export function HealthWizardCard({
       {anyProfileNeedsExtension && (
         <div className="dl-health-row" style={{ flexWrap: 'wrap' }}>
           <span style={{ color: 'var(--text-muted)' }}>
-            ⚠ 有工作区尚未加载扩展（在 Chrome 打开 chrome://extensions → 开发者模式 → 加载已解压的扩展程序）
+            ⚠ 有工作区尚未加载扩展（正式版 Chrome 137+ 需手动加载一次：打开 chrome://extensions →
+            开发者模式 → 加载已解压的扩展程序）
           </span>
           <div style={{ display: 'flex', gap: 5 }}>
             <button

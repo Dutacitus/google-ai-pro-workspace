@@ -80,11 +80,12 @@ pub(crate) fn build_srt_content(raw: &str, total_dur: f64) -> Option<String> {
     Some(out)
 }
 
+/// 结果需放在单引号内。滤镜图层的引号内没有转义，单引号只能“闭合 → 转义 → 重新打开”。
 pub(super) fn escape_ffmpeg_subtitles_path(path: &Path) -> String {
     path.to_string_lossy()
         .replace('\\', "/")
         .replace(':', "\\:")
-        .replace('\'', "\\'")
+        .replace('\'', "'\\\\\\''")
         .replace(',', "\\,")
         .replace(';', "\\;")
         .replace('=', "\\=")

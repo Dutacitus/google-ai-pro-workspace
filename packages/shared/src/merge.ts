@@ -1,4 +1,6 @@
 import { DEFAULT_TOOLS } from './default-tools';
+import { isSafeRegexPattern } from './regex-safety';
+import { BUILTIN_TOOL_IDS, isTrustedBuiltinUrl } from './tool-safety';
 import { QuotaRule, RemoteRulesConfig, ToolConfig, ToolId } from './types';
 
 const FORBIDDEN_RULE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -13,15 +15,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function isValidNonEmptyString(value: unknown, maxLen: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLen;
-}
-
-function isCompilableRegex(pattern: string): boolean {
-  try {
-    new RegExp(pattern);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function isValidHttpsUrl(raw: unknown): raw is string {
@@ -69,7 +62,7 @@ function sanitizeQuotaRulePatch(rawRule: unknown): Partial<QuotaRule> {
   if (selectors) clean.selectors = selectors;
   const fallbacks = sanitizeStringArray(rawRule.fallbackContainerSelectors, 512);
   if (fallbacks) clean.fallbackContainerSelectors = fallbacks;
-  if (isValidNonEmptyString(rawRule.regex, 256) && isCompilableRegex(rawRule.regex)) {
+  if (isValidNonEmptyString(rawRule.regex, 256) && isSafeRegexPattern(rawRule.regex)) {
     clean.regex = rawRule.regex;
   }
   if (typeof rawRule.format === 'string' && rawRule.format.trim().length <= 128) {
@@ -128,6 +121,9 @@ export function validateRemoteRulesConfig(raw: unknown): RemoteRulesValidationRe
       if (!isValidHttpsUrl(patch.defaultUrl)) {
         return { ok: false, error: `工具 ${id} 的 defaultUrl 必须是合法的 https:// 地址` };
       }
+      if (isBuiltIn && !isTrustedBuiltinUrl(patch.defaultUrl)) {
+        return { ok: false, error: `内置工具 ${id} 的 defaultUrl 只能指向受信任的官方域名` };
+      }
       cleanPatch.defaultUrl = patch.defaultUrl.trim();
     } else if (!isBuiltIn) {
       return { ok: false, error: `新增工具 ${id} 缺少合法的 https:// defaultUrl` };
@@ -144,6 +140,9 @@ export function validateRemoteRulesConfig(raw: unknown): RemoteRulesValidationRe
             ok: false,
             error: `工具 ${id} 的 urlPrefixes 包含非 https:// 或无效地址`
           };
+        }
+        if (isBuiltIn && !isTrustedBuiltinUrl(prefix)) {
+          return { ok: false, error: `内置工具 ${id} 的 urlPrefixes 只能指向受信任的官方域名` };
         }
         cleanPrefixes.push(prefix.trim());
       }
@@ -209,9 +208,12 @@ export function validateRemoteRulesConfig(raw: unknown): RemoteRulesValidationRe
       if (patch.quotaRule.regex !== undefined) {
         if (
           !isValidNonEmptyString(patch.quotaRule.regex, 256) ||
-          !isCompilableRegex(patch.quotaRule.regex)
+          !isSafeRegexPattern(patch.quotaRule.regex)
         ) {
-          return { ok: false, error: `工具 ${id} 的 quotaRule.regex 正则表达式无效` };
+          return {
+            ok: false,
+            error: `工具 ${id} 的 quotaRule.regex 正则表达式无效或存在回溯风险（避免嵌套量词与反向引用）`
+          };
         }
         cleanRule.regex = patch.quotaRule.regex;
       }
@@ -256,14 +258,20 @@ export function mergeToolConfigs(remoteRules?: RemoteRulesConfig | null): ToolCo
     if (!isPlainObject(patch)) return base;
 
     const validPrefixes = Array.isArray(patch.urlPrefixes)
-      ? patch.urlPrefixes.filter(isValidHttpsUrl).map((p) => p.trim())
+      ? patch.urlPrefixes
+          .filter(isValidHttpsUrl)
+          .map((p) => p.trim())
+          .filter(isTrustedBuiltinUrl)
       : [];
     const validResponseSelectors = sanitizeStringArray(patch.responseSelectors, 512);
 
     return {
       ...base,
       name: isValidNonEmptyString(patch.name, 64) ? patch.name.trim() : base.name,
-      defaultUrl: isValidHttpsUrl(patch.defaultUrl) ? patch.defaultUrl.trim() : base.defaultUrl,
+      defaultUrl:
+        isValidHttpsUrl(patch.defaultUrl) && isTrustedBuiltinUrl(patch.defaultUrl)
+          ? patch.defaultUrl.trim()
+          : base.defaultUrl,
       urlPrefixes: validPrefixes.length > 0 ? validPrefixes : base.urlPrefixes,
       promptInputSelector: isValidNonEmptyString(patch.promptInputSelector, 512)
         ? patch.promptInputSelector.trim()
@@ -319,6 +327,56 @@ export function mergeToolConfigs(remoteRules?: RemoteRulesConfig | null): ToolCo
   }
 
   return merged;
+}
+
+const CUSTOM_TOOL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const MAX_TOOL_URL_LENGTH = 2048;
+
+function isBoundedHttpsUrl(raw: unknown): raw is string {
+  return isValidHttpsUrl(raw) && raw.trim().length <= MAX_TOOL_URL_LENGTH;
+}
+
+/**
+ * 清洗导入备份中的自定义工具：只保留白名单字段，
+ * 禁止顶替内置工具 ID，所有地址必须为 https。
+ */
+export function sanitizeCustomTool(raw: unknown): ToolConfig | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (
+    !CUSTOM_TOOL_ID_PATTERN.test(id) ||
+    FORBIDDEN_RULE_KEYS.has(id) ||
+    BUILTIN_TOOL_IDS.has(id) ||
+    id === 'fallback'
+  ) {
+    return null;
+  }
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 64) : '';
+  if (!name || !isBoundedHttpsUrl(raw.defaultUrl)) return null;
+  const defaultUrl = raw.defaultUrl.trim();
+  const prefixes = Array.isArray(raw.urlPrefixes)
+    ? raw.urlPrefixes
+        .filter(isBoundedHttpsUrl)
+        .map((p) => p.trim())
+        .slice(0, 10)
+    : [];
+  const responseSelectors = sanitizeStringArray(raw.responseSelectors, 512)?.slice(0, 20);
+
+  return {
+    id: id as ToolId,
+    name,
+    defaultUrl,
+    urlPrefixes: prefixes.length > 0 ? prefixes : [new URL(defaultUrl).origin],
+    ...(isValidNonEmptyString(raw.promptInputSelector, 512)
+      ? { promptInputSelector: raw.promptInputSelector.trim() }
+      : {}),
+    ...(responseSelectors?.length ? { responseSelectors } : {}),
+    ...(typeof raw.supportsPromptDispatch === 'boolean'
+      ? { supportsPromptDispatch: raw.supportsPromptDispatch }
+      : {}),
+    isCustom: true,
+    quotaRule: { fallbackText: '自定义在线', ...sanitizeQuotaRulePatch(raw.quotaRule) }
+  };
 }
 
 export function matchToolByUrl(tools: ToolConfig[], url?: string): ToolConfig | undefined {

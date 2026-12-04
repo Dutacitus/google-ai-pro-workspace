@@ -69,7 +69,7 @@ mod tests {
         is_multi_downloads_allowed_in_profile, read_extension_version_label,
         read_profile_extension_path, resolve_launch_urls,
     };
-    use crate::commands::{build_runtime_status_in, delete_profile_core};
+    use crate::commands::{build_runtime_status_in, delete_profile_core, launch_success_message};
     use crate::models::{AUTO_DOWNLOAD_ORIGINS, DEFAULT_EXTENSION_ID, NATIVE_HOST_NAME};
     use crate::native_sync::{
         is_unstable_host_path, sync_dir_incremental, sync_native_host_binary,
@@ -80,7 +80,8 @@ mod tests {
         ProfileRunState,
     };
     use crate::storage::{
-        backup_corrupt_json, is_valid_profile_id, load_quota_snapshots, save_profiles_to_dir,
+        backup_corrupt_json, is_valid_extension_id, is_valid_profile_id, load_quota_snapshots,
+        save_profiles_to_dir,
     };
     use std::fs;
     #[cfg(unix)]
@@ -578,5 +579,21 @@ mod tests {
         assert!(rt.profiles[1].snapshot.is_none());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn extension_id_only_accepts_chrome_alphabet() {
+        assert!(is_valid_extension_id(DEFAULT_EXTENSION_ID));
+        assert!(!is_valid_extension_id("abcdefghijklmnopabcdefghijklmnoz"));
+        assert!(!is_valid_extension_id("abc"));
+    }
+
+    #[test]
+    fn launch_message_guides_manual_load_only_when_extension_missing() {
+        let dir = std::path::Path::new("/tmp/extension-dist");
+        let missing = launch_success_message("default-pro", false, dir);
+        assert!(missing.contains("chrome://extensions"));
+        assert!(missing.contains("/tmp/extension-dist"));
+        assert!(!launch_success_message("default-pro", true, dir).contains("chrome://extensions"));
     }
 }

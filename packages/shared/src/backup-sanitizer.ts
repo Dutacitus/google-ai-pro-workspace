@@ -1,3 +1,4 @@
+import { isValidHttpsUrl, sanitizeCustomTool } from './merge';
 import { ALLOWED_TEMPLATE_CATEGORIES, ALLOWED_TEMPLATE_MEDIA_TYPES } from './template-engine';
 import {
   BriefPreset,
@@ -16,6 +17,12 @@ import {
   ToolConfig,
   ToolId
 } from './types';
+
+/** 导入文件大小上限（chrome.storage.local 默认配额为 10MB） */
+export const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_TEMPLATE_PACK_BYTES = 2 * 1024 * 1024;
+
+const MAX_TEMPLATE_CONTENT_LENGTH = 20_000;
 
 const VALID_ASPECT_RATIOS = new Set<TemplateAspectRatio>(['16:9', '9:16', '1:1', '2.39:1']);
 const VALID_COMPOSE_ASPECT_RATIOS = new Set<ComposeAspectRatio>(['original', '16:9', '9:16', '1:1']);
@@ -183,25 +190,27 @@ function sanitizeTemplateList(raw: unknown): PromptTemplate[] {
           : undefined;
       const cleanDesc =
         typeof t.description === 'string' && t.description.trim().length > 0
-          ? t.description.trim()
+          ? t.description.trim().slice(0, 1000)
           : undefined;
       const cleanTags = Array.isArray(t.tags)
         ? t.tags
             .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
-            .map((tag) => tag.trim())
+            .map((tag) => tag.trim().slice(0, 40))
             .slice(0, 8)
         : undefined;
       const cleanEnContent =
-        typeof t.enContent === 'string' && t.enContent.trim().length > 0 ? t.enContent : undefined;
+        typeof t.enContent === 'string' && t.enContent.trim().length > 0
+          ? t.enContent.slice(0, MAX_TEMPLATE_CONTENT_LENGTH)
+          : undefined;
       const cleanOutputLang: 'zh' | 'en' | undefined =
         t.outputLang === 'zh' || t.outputLang === 'en' ? t.outputLang : undefined;
       return {
-        id: String(t.id).trim(),
-        name: String(t.name).trim(),
-        content: String(t.content),
+        id: String(t.id).trim().slice(0, 120),
+        name: String(t.name).trim().slice(0, 120),
+        content: String(t.content).slice(0, MAX_TEMPLATE_CONTENT_LENGTH),
         ...(cleanEnContent ? { enContent: cleanEnContent } : {}),
         ...(typeof t.targetToolId === 'string' && t.targetToolId.trim()
-          ? { targetToolId: t.targetToolId.trim() as ToolId }
+          ? { targetToolId: t.targetToolId.trim().slice(0, 64) as ToolId }
           : {}),
         ...(cleanMediaType ? { mediaType: cleanMediaType } : {}),
         ...(cleanCategory ? { category: cleanCategory } : {}),
@@ -371,34 +380,15 @@ export function sanitizeImportedBackup(raw: unknown): SanitizedBackupUpdates | n
       cleanCs.order = sanitizeStringList(rawCs.order, 100, 64) as ToolId[];
     }
     if (Array.isArray(rawCs.customTools)) {
+      const seenToolIds = new Set<string>();
       cleanCs.customTools = rawCs.customTools
+        .map(sanitizeCustomTool)
         .filter((tool): tool is ToolConfig => {
-          if (!isPlainRecord(tool)) return false;
-          if (
-            typeof tool.id !== 'string' ||
-            !tool.id.trim() ||
-            typeof tool.name !== 'string' ||
-            !tool.name.trim() ||
-            typeof tool.defaultUrl !== 'string'
-          ) {
-            return false;
-          }
-          try {
-            const u = new URL(tool.defaultUrl);
-            return u.protocol === 'https:';
-          } catch {
-            return false;
-          }
+          if (!tool || seenToolIds.has(tool.id)) return false;
+          seenToolIds.add(tool.id);
+          return true;
         })
-        .slice(0, 50)
-        .map((t) => ({
-          ...t,
-          id: t.id.trim() as ToolId,
-          name: t.name.trim(),
-          urlPrefixes: Array.isArray(t.urlPrefixes)
-            ? t.urlPrefixes.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
-            : [t.defaultUrl]
-        }));
+        .slice(0, 50);
     }
     updates.customToolsState = cleanCs;
   }
@@ -434,7 +424,7 @@ export function sanitizeImportedBackup(raw: unknown): SanitizedBackupUpdates | n
       : undefined;
   if (typeof rawRemoteUrl === 'string') {
     const trimmed = rawRemoteUrl.trim();
-    if (trimmed === '' || trimmed.startsWith('https://')) {
+    if (trimmed === '' || (trimmed.length <= 2048 && isValidHttpsUrl(trimmed))) {
       updates.remoteRulesUrl = trimmed;
     }
   }

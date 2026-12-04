@@ -18,6 +18,10 @@ import {
   ToolId
 } from '@workspace/shared';
 
+/** 需略大于原生宿主的 FFmpeg 超时上限（合成按时长放宽至 4 小时，音频处理通常远小于该值） */
+const COMPOSE_RESPONSE_TIMEOUT_MS = 4 * 60 * 60 * 1000 + 60_000;
+const AUDIO_RESPONSE_TIMEOUT_MS = 30 * 60 * 1000;
+
 export interface AudioPreviewState {
   project: string;
   filename: string;
@@ -223,7 +227,7 @@ export function useProjectMedia({
       showToast(progressLabel);
       const res = await sendExtMessage<
         NativeActionResult<{ filename: string; path: string; sizeBytes: number; project: string }>
-      >(msg, 620_000);
+      >(msg, COMPOSE_RESPONSE_TIMEOUT_MS);
       setIsComposing(false);
       setComposeProgress(null);
       if (!res.ok) {
@@ -357,7 +361,7 @@ export function useProjectMedia({
       showToast('正在裁剪/淡入淡出处理音频...');
       const res = await sendExtMessage<
         NativeActionResult<{ filename: string; sizeBytes: number; project: string }>
-      >({ type: 'NATIVE_PROCESS_AUDIO', payload }, 120_000);
+      >({ type: 'NATIVE_PROCESS_AUDIO', payload }, AUDIO_RESPONSE_TIMEOUT_MS);
       if (!mountedRef.current) return;
       setIsProcessingAudio(false);
       if (!res.ok) {

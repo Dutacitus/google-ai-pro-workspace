@@ -300,3 +300,40 @@ describe('useToolsAndBackup', () => {
     expect(isWorkingRef.current).toBe(false);
   });
 });
+
+describe('useToolsAndBackup imported rules URL', () => {
+  const backup = JSON.stringify({ remoteUrl: 'https://rules.example/r.json' });
+
+  it('holds an imported URL until the user confirms and the sync succeeds', async () => {
+    const { localStore } = stubChromeApis();
+    const sendExtMessage = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, message: 'bad rules' })
+      .mockResolvedValue({ ok: true, message: 'synced' });
+    const { result } = renderStatefulToolsHook({
+      sendExtMessage: sendExtMessage as SendExtMessageFn
+    });
+
+    act(() => result.current.tools.handleImportBackup(backup));
+    expect(result.current.tools.pendingImportedRulesUrl).toBe('https://rules.example/r.json');
+    expect(result.current.tools.remoteUrl).toBe('');
+    expect(localStore).not.toHaveProperty('remoteRulesUrl');
+    expect(sendExtMessage).not.toHaveBeenCalled();
+
+    await act(() => result.current.tools.confirmImportedRulesUrl());
+    expect(result.current.tools.pendingImportedRulesUrl).not.toBeNull();
+
+    await act(() => result.current.tools.confirmImportedRulesUrl());
+    expect(result.current.tools.pendingImportedRulesUrl).toBeNull();
+    expect(result.current.tools.remoteUrl).toBe('https://rules.example/r.json');
+  });
+
+  it('drops the pending URL when dismissed', () => {
+    stubChromeApis();
+    const { result } = renderStatefulToolsHook();
+    act(() => result.current.tools.handleImportBackup(backup));
+    act(() => result.current.tools.dismissImportedRulesUrl());
+    expect(result.current.tools.pendingImportedRulesUrl).toBeNull();
+    expect(result.current.tools.remoteUrl).toBe('');
+  });
+});

@@ -644,7 +644,9 @@ export function useTemplateBriefs({
         hasLocalTemplatesMutationRef.current = true;
         templatesRef.current = merged.templates;
         setTemplates(merged.templates);
-        chrome.storage.local.set({ promptTemplates: merged.templates });
+        Promise.resolve(chrome.storage.local.set({ promptTemplates: merged.templates })).catch(() => {
+          showToast('模板写入本地存储失败（可能超出 10MB 配额）', true);
+        });
         showToast(`已导入模板：新增 ${merged.added} 个，更新 ${merged.updated} 个`);
       } catch {
         showToast('解析模板 JSON 失败，请检查文件内容', true);

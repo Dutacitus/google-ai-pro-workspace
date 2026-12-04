@@ -8,7 +8,11 @@ pub(crate) const MAX_READ_PREVIEW_BYTES: u64 = 512 * 1024; // 单次预览读取
 pub(crate) const MAX_MEDIA_CHUNK_BYTES: usize = 512 * 1024; // 单片音频传输上限 512KB (Base64 后 < 700KB)
 pub(crate) const MAX_AUDIO_PREVIEW_BYTES: u64 = 25 * 1024 * 1024; // 音频内联试听上限 25MB
 pub(crate) const FFPROBE_TIMEOUT: Duration = Duration::from_secs(5);
-pub(crate) const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600);
+pub(crate) const FFMPEG_BASE_TIMEOUT: Duration = Duration::from_secs(600);
+pub(crate) const FFMPEG_MAX_TIMEOUT: Duration = Duration::from_secs(4 * 60 * 60);
+/// 每秒成片时长额外放宽的处理时间
+pub(crate) const FFMPEG_TIMEOUT_SECS_PER_OUTPUT_SEC: f64 = 10.0;
+pub(crate) const DRIVE_RUNNING_CACHE_TTL: Duration = Duration::from_secs(15);
 pub(crate) const MAX_STDOUT_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_STDERR_TAIL_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_DIAG_LOG_BYTES: u64 = 1_048_576;

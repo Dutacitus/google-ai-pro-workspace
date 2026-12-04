@@ -4,6 +4,7 @@ import {
   DirectPromptLang,
   evaluatePromptQuality,
   inferTemplateMediaType,
+  MAX_TEMPLATE_PACK_BYTES,
   PromptQualityReport,
   PromptTemplate,
   QueueTargetTool,
@@ -474,7 +475,11 @@ export function StoryboardTemplatesTab({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    file.text().then((txt) => onImportTemplates(txt));
+                    if (file.size > MAX_TEMPLATE_PACK_BYTES) {
+                      onWarnToast('模板文件超过 2MB 上限，已取消导入');
+                    } else {
+                      file.text().then((txt) => onImportTemplates(txt));
+                    }
                     e.target.value = '';
                   }}
                 />

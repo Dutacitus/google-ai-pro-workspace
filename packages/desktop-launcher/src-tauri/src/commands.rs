@@ -467,8 +467,22 @@ pub fn launch_workspace(
     }
     cmd.spawn().map_err(|e| format!("启动 Chrome 失败: {}", e))?;
 
-    Ok(format!(
-        "已启动工作台（{}）。若新版 Chrome 未自动加载扩展，请点击下方“打开扩展目录”手动加载一次。",
-        profile_id
-    ))
+    let installed = is_extension_installed_in_profile(&data_dir, &settings.extension_id);
+    Ok(launch_success_message(&profile_id, installed, &ext_dir))
+}
+
+/// 正式版 Google Chrome 137+ 忽略 `--load-extension`，未装过扩展的工作区必须手动加载一次
+pub(crate) fn launch_success_message(
+    profile_id: &str,
+    extension_installed: bool,
+    ext_dir: &Path,
+) -> String {
+    if extension_installed {
+        return format!("已启动工作台（{}）", profile_id);
+    }
+    format!(
+        "已启动工作台（{}）。该工作区尚未加载扩展（正式版 Chrome 137+ 不支持命令行自动加载）：请在新窗口打开 chrome://extensions → 开启开发者模式 → 加载已解压的扩展程序 → 选择 {}",
+        profile_id,
+        ext_dir.display()
+    )
 }

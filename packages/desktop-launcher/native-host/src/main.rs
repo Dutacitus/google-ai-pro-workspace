@@ -16,7 +16,8 @@ use compose::{
 };
 use media::{
     handle_list_project_media, handle_open_archive_file, handle_read_media_chunk,
-    handle_reveal_archive_file, handle_sync_media_file, scan_recent_downloads_in,
+    handle_reveal_archive_file, handle_sync_download_media, handle_sync_media_file,
+    scan_recent_downloads_in,
 };
 use protocol::{
     read_message_from, write_message_to, ArchivePayload, ComposeImageVideoPayload,
@@ -144,7 +145,7 @@ fn dispatch_request(
         }
         "SYNC_MEDIA_FILE" => {
             match req.payload.map(serde_json::from_value::<SyncMediaFilePayload>) {
-                Some(Ok(p)) => handle_sync_media_file(archive_root, app_data_root, &home_dir(), p),
+                Some(Ok(p)) => handle_sync_download_media(archive_root, app_data_root, &home_dir(), p),
                 Some(Err(e)) => NativeResponse::err(format!("同步媒体参数无效: {}", e)),
                 None => NativeResponse::err("缺少媒体文件路径"),
             }

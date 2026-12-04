@@ -85,3 +85,25 @@ describe('SettingsTab UI flows', () => {
     expect(onToggleToolVisibility).toHaveBeenCalledWith('gemini');
   });
 });
+
+describe('SettingsTab imported rules confirmation', () => {
+  it('only applies an imported rules URL after explicit confirmation', () => {
+    const onConfirmImportedRulesUrl = vi.fn();
+    const onDismissImportedRulesUrl = vi.fn();
+    render(
+      <SettingsTab
+        {...createDefaultProps({
+          pendingImportedRulesUrl: 'https://rules.example/r.json',
+          onConfirmImportedRulesUrl,
+          onDismissImportedRulesUrl
+        })}
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toContain('https://rules.example/r.json');
+    expect(onConfirmImportedRulesUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '信任并启用' }));
+    fireEvent.click(screen.getByRole('button', { name: '忽略' }));
+    expect(onConfirmImportedRulesUrl).toHaveBeenCalledTimes(1);
+    expect(onDismissImportedRulesUrl).toHaveBeenCalledTimes(1);
+  });
+});

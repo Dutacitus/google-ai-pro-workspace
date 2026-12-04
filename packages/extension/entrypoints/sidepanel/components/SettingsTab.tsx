@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_QUICK_PRESET_TOOLS,
+  MAX_BACKUP_FILE_BYTES,
   DirectPromptLang,
   PageCompatibilityReport,
   StorageStatus,
@@ -52,6 +53,10 @@ interface SettingsTabProps {
   onCopyCompatReport: () => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
+  onImportRejected?: (reason: string) => void;
+  pendingImportedRulesUrl?: string | null;
+  onConfirmImportedRulesUrl?: () => void;
+  onDismissImportedRulesUrl?: () => void;
 }
 
 export function SettingsTab({
@@ -86,7 +91,11 @@ export function SettingsTab({
   onReloadExtension,
   onCopyCompatReport,
   onExportBackup,
-  onImportBackup
+  onImportBackup,
+  onImportRejected,
+  pendingImportedRulesUrl,
+  onConfirmImportedRulesUrl,
+  onDismissImportedRulesUrl
 }: SettingsTabProps) {
   const [customName, setCustomName] = useState('');
   const [customUrl, setCustomUrl] = useState('');
@@ -650,6 +659,27 @@ export function SettingsTab({
             同步规则
           </button>
         </div>
+        {pendingImportedRulesUrl && (
+          <div className="sp-card" role="alert" style={{ marginTop: 6, fontSize: 11 }}>
+            <div>导入的备份包含远程规则地址。仅在你信任该来源时启用：</div>
+            <div style={{ wordBreak: 'break-all', color: 'var(--text-dim)', margin: '4px 0' }}>
+              {pendingImportedRulesUrl}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={onConfirmImportedRulesUrl}
+                className="sp-btn sp-btn-solid"
+              >
+                信任并启用
+              </button>
+              <button type="button" onClick={onDismissImportedRulesUrl} className="sp-btn sp-btn-ghost">
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 6. 配置备份与恢复 */}
@@ -677,7 +707,11 @@ export function SettingsTab({
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              file.text().then((txt) => onImportBackup(txt));
+              if (file.size > MAX_BACKUP_FILE_BYTES) {
+                onImportRejected?.('备份文件超过 5MB 上限，已取消导入');
+              } else {
+                file.text().then((txt) => onImportBackup(txt));
+              }
               e.target.value = '';
             }}
           />

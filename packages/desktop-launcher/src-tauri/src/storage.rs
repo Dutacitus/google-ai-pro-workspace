@@ -43,7 +43,8 @@ pub(crate) fn backup_corrupt_json(path: &Path) {
 
 pub(crate) fn is_valid_extension_id(ext_id: &str) -> bool {
     let trimmed = ext_id.trim();
-    trimmed.len() == 32 && trimmed.chars().all(|c| c.is_ascii_lowercase())
+    // Chrome 扩展 ID 是公钥哈希的 base16 变体，只使用 a-p
+    trimmed.len() == 32 && trimmed.chars().all(|c| matches!(c, 'a'..='p'))
 }
 
 pub(crate) fn is_valid_profile_id(id: &str) -> bool {

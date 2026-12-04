@@ -6,7 +6,7 @@ use crate::protocol::{
 };
 use crate::util::{
     atomic_write_bytes, detect_google_drive_mount, file_mtime_secs, find_ffmpeg_bin,
-    find_matching_file_in_dir, is_google_drive_running, load_app_settings, open_dir_in_os,
+    find_matching_file_in_dir, load_app_settings, open_dir_in_os, refresh_google_drive_running,
     resolve_active_archive_root, sanitize_filename, sanitize_project, save_app_settings,
     validate_existing_filename,
 };
@@ -219,7 +219,7 @@ pub(crate) fn handle_open_archive_dir(
 fn build_storage_status(archive_root: &Path, app_data_root: &Path) -> StorageStatusResponse {
     let settings = load_app_settings(app_data_root);
     let detected = detect_google_drive_mount().map(|p| p.display().to_string());
-    let drive_running = is_google_drive_running();
+    let drive_running = refresh_google_drive_running(app_data_root);
     StorageStatusResponse {
         detected_mount: detected,
         drive_running,
@@ -263,6 +263,9 @@ pub(crate) fn handle_set_storage_settings(
         return NativeResponse::err(format!("保存存储设置失败: {}", e));
     }
 
+    if settings.google_drive_sync_enabled {
+        refresh_google_drive_running(app_data_root);
+    }
     let next_active_root = resolve_active_archive_root(app_data_root);
     let status = build_storage_status(&next_active_root, app_data_root);
     let msg = if status.sync_enabled && status.drive_running {

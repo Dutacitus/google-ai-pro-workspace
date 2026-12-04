@@ -15,6 +15,47 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+/// 下载归集的来源只可能是：默认下载目录、工作区归档目录，或自定义下载目录下由扩展创建的
+/// `GoogleAIWorkspace/` 子目录。其余用户文件一律拒绝，避免被用来挪走任意媒体文件。
+pub(crate) fn is_allowed_download_source(source: &Path, home: &Path, archive_root: &Path) -> bool {
+    let Ok(canon_source) = fs::canonicalize(source) else {
+        return false;
+    };
+    let under = |root: PathBuf| {
+        fs::canonicalize(root)
+            .map(|canon_root| canon_source.starts_with(canon_root))
+            .unwrap_or(false)
+    };
+    if under(home.join("Downloads")) || under(archive_root.to_path_buf()) {
+        return true;
+    }
+    let Ok(canon_home) = fs::canonicalize(home) else {
+        return false;
+    };
+    canon_source
+        .strip_prefix(canon_home)
+        .ok()
+        .and_then(Path::parent)
+        .map(|dirs| dirs.components().any(|c| c.as_os_str() == "GoogleAIWorkspace"))
+        .unwrap_or(false)
+}
+
+pub(crate) fn handle_sync_download_media(
+    archive_root: &Path,
+    app_data_root: &Path,
+    home: &Path,
+    payload: SyncMediaFilePayload,
+) -> NativeResponse {
+    let source = PathBuf::from(payload.source_path.trim());
+    if !source.is_file() {
+        return NativeResponse::err("源媒体文件不存在");
+    }
+    if !is_allowed_download_source(&source, home, archive_root) {
+        return NativeResponse::err("拒绝同步下载目录与工作区之外的文件");
+    }
+    handle_sync_media_file(archive_root, app_data_root, home, payload)
+}
+
 pub(crate) fn handle_sync_media_file(
     archive_root: &Path,
     app_data_root: &Path,

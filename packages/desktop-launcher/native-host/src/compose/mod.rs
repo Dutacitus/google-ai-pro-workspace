@@ -11,7 +11,7 @@ pub(crate) use probe::{
 };
 use probe::{probe_image_dimensions, probe_video_clip, resolve_target_dimensions};
 #[cfg(test)]
-pub(crate) use runner::{compute_progress_percent, parse_ffmpeg_progress_line};
+pub(crate) use runner::{compose_timeout, compute_progress_percent, parse_ffmpeg_progress_line};
 pub(crate) use runner::{execute_ffmpeg_compose, CancelCheck, FfmpegComposeJob, ProgressCallback};
 #[cfg(test)]
 pub(crate) use srt::build_srt_content;

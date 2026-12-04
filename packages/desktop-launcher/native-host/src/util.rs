@@ -1,5 +1,6 @@
 use crate::protocol::{
-    AppSettings, MAX_DIAG_LOG_BYTES, MAX_STDERR_TAIL_BYTES, MAX_STDOUT_BYTES,
+    AppSettings, DRIVE_RUNNING_CACHE_TTL, MAX_DIAG_LOG_BYTES, MAX_STDERR_TAIL_BYTES,
+    MAX_STDOUT_BYTES,
 };
 use std::fs;
 use std::io::{self, Read, Write};
@@ -378,9 +379,50 @@ pub(crate) fn is_google_drive_running() -> bool {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DriveRunningCache {
+    running: bool,
+    checked_at_ms: u64,
+}
+
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+const DRIVE_RUNNING_CACHE_FILE: &str = "drive-running-cache.json";
+
+/// 实时探测并刷新缓存
+pub(crate) fn refresh_google_drive_running(app_data_root: &Path) -> bool {
+    let running = is_google_drive_running();
+    let entry = DriveRunningCache {
+        running,
+        checked_at_ms: unix_millis(),
+    };
+    if let Ok(json) = serde_json::to_string(&entry) {
+        let _ = atomic_write_bytes(&app_data_root.join(DRIVE_RUNNING_CACHE_FILE), json.as_bytes());
+    }
+    running
+}
+
+pub(crate) fn read_cached_drive_running(app_data_root: &Path) -> Option<bool> {
+    let raw = fs::read_to_string(app_data_root.join(DRIVE_RUNNING_CACHE_FILE)).ok()?;
+    let entry: DriveRunningCache = serde_json::from_str(&raw).ok()?;
+    let age = unix_millis().checked_sub(entry.checked_at_ms)?;
+    (u128::from(age) < DRIVE_RUNNING_CACHE_TTL.as_millis()).then_some(entry.running)
+}
+
+/// 每条原生消息都会拉起一个宿主进程（试听音频时连续数十条），用短期磁盘缓存避免反复扫描进程表
+fn is_google_drive_running_cached(app_data_root: &Path) -> bool {
+    read_cached_drive_running(app_data_root)
+        .unwrap_or_else(|| refresh_google_drive_running(app_data_root))
+}
+
 pub(crate) fn resolve_active_archive_root(app_data_root: &Path) -> PathBuf {
     let settings = load_app_settings(app_data_root);
-    if settings.google_drive_sync_enabled && is_google_drive_running() {
+    if settings.google_drive_sync_enabled && is_google_drive_running_cached(app_data_root) {
         if let Some(ref custom) = settings.google_drive_root {
             let trimmed = custom.trim();
             if !trimmed.is_empty() {

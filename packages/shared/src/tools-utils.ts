@@ -5,6 +5,7 @@ import {
   ToolId,
   UsageStats
 } from './types';
+import { BUILTIN_TOOL_IDS } from './tool-safety';
 
 /** 合并用户自定义工具、显隐状态与排序 */
 export function applyCustomTools(
@@ -23,6 +24,8 @@ export function applyCustomTools(
 
   for (const customTool of custom?.customTools ?? []) {
     if (!customTool?.id || !customTool.name || !customTool.defaultUrl) continue;
+    // 自定义工具不得顶替内置工具（兼容清理历史存储中的异常数据）
+    if (BUILTIN_TOOL_IDS.has(customTool.id)) continue;
     const urlPrefixes =
       customTool.urlPrefixes?.length > 0 ? customTool.urlPrefixes : [customTool.defaultUrl];
     byId.set(customTool.id, {

@@ -74,6 +74,7 @@ export function useToolsAndBackup({
 }: UseToolsAndBackupOptions) {
   const [remoteUrl, setRemoteUrl] = useState('');
   const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
+  const [pendingImportedRulesUrl, setPendingImportedRulesUrl] = useState<string | null>(null);
 
   const customToolsStateRef = useRef(customToolsState);
   customToolsStateRef.current = customToolsState;
@@ -199,18 +200,36 @@ export function useToolsAndBackup({
     [updateCustomToolsState]
   );
 
+  const syncRulesFrom = useCallback(
+    async (url: string) => {
+      if (isWorkingRef.current) return false;
+      isWorkingRef.current = true;
+      setIsWorking(true);
+      try {
+        const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url } });
+        showToast(res.message, !res.ok);
+        return res.ok;
+      } finally {
+        isWorkingRef.current = false;
+        setIsWorking(false);
+      }
+    },
+    [isWorkingRef, sendExtMessage, setIsWorking, showToast]
+  );
+
   const syncRules = useCallback(async () => {
-    if (isWorkingRef.current) return;
-    isWorkingRef.current = true;
-    setIsWorking(true);
-    try {
-      const res = await sendExtMessage({ type: 'SYNC_RULES_NOW', payload: { url: remoteUrl } });
-      showToast(res.message, !res.ok);
-    } finally {
-      isWorkingRef.current = false;
-      setIsWorking(false);
+    await syncRulesFrom(remoteUrl);
+  }, [remoteUrl, syncRulesFrom]);
+
+  const confirmImportedRulesUrl = useCallback(async () => {
+    if (!pendingImportedRulesUrl) return;
+    if (await syncRulesFrom(pendingImportedRulesUrl)) {
+      setRemoteUrl(pendingImportedRulesUrl);
+      setPendingImportedRulesUrl(null);
     }
-  }, [isWorkingRef, remoteUrl, sendExtMessage, setIsWorking, showToast]);
+  }, [pendingImportedRulesUrl, syncRulesFrom]);
+
+  const dismissImportedRulesUrl = useCallback(() => setPendingImportedRulesUrl(null), []);
 
   const handleCopyCompatReport = useCallback(async () => {
     if (!compatReport) return;
@@ -304,11 +323,25 @@ export function useToolsAndBackup({
         if (updates.directPromptLang) {
           setDirectPromptLang(updates.directPromptLang);
         }
-        if (typeof updates.remoteRulesUrl === 'string') {
-          setRemoteUrl(updates.remoteRulesUrl);
+        // 远程规则能改写工具适配行为：备份里的非空地址只做提示，经用户确认后才启用
+        const { remoteRulesUrl, ...storageUpdates } = updates;
+        if (remoteRulesUrl) {
+          setPendingImportedRulesUrl(remoteRulesUrl);
+        } else if (remoteRulesUrl === '') {
+          setRemoteUrl('');
+          setPendingImportedRulesUrl(null);
+          void chrome.storage.local.remove?.('remoteRules');
         }
-        chrome.storage.local.set(updates);
-        showToast('已恢复工作台配置备份');
+        const persisted: Record<string, unknown> = { ...storageUpdates };
+        if (remoteRulesUrl === '') persisted.remoteRulesUrl = '';
+        Promise.resolve(chrome.storage.local.set(persisted)).catch(() => {
+          showToast('备份写入本地存储失败（可能超出 10MB 配额）', true);
+        });
+        showToast(
+          remoteRulesUrl
+            ? '已恢复配置备份；其中的远程规则地址需在设置页确认后才启用'
+            : '已恢复工作台配置备份'
+        );
       } catch {
         showToast('解析备份 JSON 失败，请检查文件是否损坏', true);
       }
@@ -338,6 +371,9 @@ export function useToolsAndBackup({
     handleAddCustomTool,
     handleDeleteCustomTool,
     syncRules,
+    pendingImportedRulesUrl,
+    confirmImportedRulesUrl,
+    dismissImportedRulesUrl,
     handleCopyCompatReport,
     handleExportBackup,
     handleImportBackup
