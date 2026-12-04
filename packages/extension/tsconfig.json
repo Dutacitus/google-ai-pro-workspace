@@ -1,6 +1,11 @@
 {
   "extends": "./.wxt/tsconfig.json",
   "compilerOptions": {
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    // TypeScript 6 起不再自动引入全部 @types
+    "types": ["chrome"],
+    // WXT 0.21 默认开启的两项更严格检查需要成批改写现有代码，暂沿用此前的设置
+    "verbatimModuleSyntax": false,
+    "noUncheckedIndexedAccess": false
   }
 }

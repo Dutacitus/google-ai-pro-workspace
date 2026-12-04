@@ -9,7 +9,7 @@ export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { hasError: false, message: '' };
+  override state: ErrorBoundaryState = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     return {
@@ -33,7 +33,7 @@ export class ErrorBoundary extends React.Component<
     this.setState({ hasError: false, message: '' });
   };
 
-  render() {
+  override render() {
     if (!this.state.hasError) {
       return this.props.children;
     }
