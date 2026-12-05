@@ -1,4 +1,5 @@
 mod archive;
+mod backfill;
 mod compose;
 mod media;
 mod protocol;
@@ -6,7 +7,7 @@ mod quota;
 mod util;
 
 use archive::{
-    handle_archive_text, handle_delete_archive, handle_export_colab_notebook,
+    handle_archive_text, handle_backfill_drive, handle_delete_archive, handle_export_colab_notebook,
     handle_get_storage_status, handle_list_archives, handle_open_archive_dir,
     handle_read_archive, handle_set_storage_settings,
 };
@@ -32,7 +33,8 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::UNIX_EPOCH;
 use util::{
-    default_app_data_root, default_downloads_workspace_root, home_dir, resolve_active_archive_root,
+    default_app_data_root, default_downloads_workspace_root, drive_state, home_dir,
+    local_workspace_roots, resolve_active_archive_root,
 };
 
 fn dispatch_request(
@@ -222,7 +224,24 @@ fn dispatch_request(
                 .payload
                 .and_then(|v| serde_json::from_value::<ExportColabPayload>(v).ok())
                 .unwrap_or_default();
-            handle_export_colab_notebook(archive_root, p)
+            handle_export_colab_notebook(
+                archive_root,
+                drive_state(app_data_root, archive_root),
+                &local_workspace_roots(),
+                p,
+            )
+        }
+        "BACKFILL_DRIVE" => {
+            let p = req
+                .payload
+                .and_then(|v| serde_json::from_value::<ExportColabPayload>(v).ok())
+                .unwrap_or_default();
+            handle_backfill_drive(
+                archive_root,
+                drive_state(app_data_root, archive_root),
+                &local_workspace_roots(),
+                p,
+            )
         }
         "SYNC_QUOTA_SNAPSHOT" => {
             match req.payload.map(serde_json::from_value::<SyncSnapshotPayload>) {

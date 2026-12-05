@@ -123,3 +123,58 @@ describe('useProjectMedia', () => {
     expect(result.current.visibleProjectMedia).toHaveLength(1);
   });
 });
+
+describe('useProjectMedia Colab handoff', () => {
+  const setup = (driveReady: boolean) => {
+    stubChromeStorage();
+    const sent: ExtensionMessage[] = [];
+    const sendExtMessage = vi.fn(async (msg: ExtensionMessage) => {
+      sent.push(msg);
+      if (msg.type === 'NATIVE_EXPORT_COLAB_NOTEBOOK') {
+        return {
+          ok: true,
+          message: '下一步说明',
+          data: { filename: 'GoogleAIWorkspace_Composer.ipynb', path: '/tmp/x', driveReady }
+        };
+      }
+      return { ok: true, message: 'ok' };
+    });
+    const switchTool = vi.fn();
+    const hook = renderHook(() =>
+      useProjectMedia({
+        currentProject: '短片X',
+        currentProjectRef: { current: '短片X' },
+        mountTimeRef: { current: 0 },
+        sendExtMessage: sendExtMessage as <T extends ActionResult = ActionResult>(
+          msg: ExtensionMessage
+        ) => Promise<T>,
+        refreshArchivesQuietly: vi.fn(async () => {}),
+        setIsWorking: vi.fn(),
+        setActiveTab: vi.fn(),
+        switchTool,
+        showToast: vi.fn()
+      })
+    );
+    return { hook, sent, switchTool };
+  };
+
+  it('reveals the notebook and keeps the next steps visible when Drive is unavailable', async () => {
+    const { hook, sent, switchTool } = setup(false);
+    await act(() => hook.result.current.handleOpenColabComposer());
+
+    expect(switchTool).toHaveBeenCalledWith('colab');
+    expect(sent).toContainEqual({
+      type: 'NATIVE_REVEAL_ARCHIVE_FILE',
+      payload: { filename: 'GoogleAIWorkspace_Composer.ipynb' }
+    });
+    expect(hook.result.current.colabNotice).toEqual({ project: '短片X', message: '下一步说明' });
+    act(() => hook.result.current.dismissColabNotice());
+    expect(hook.result.current.colabNotice).toBeNull();
+  });
+
+  it('does not open the file manager when the notebook already lives in Drive', async () => {
+    const { hook, sent } = setup(true);
+    await act(() => hook.result.current.handleOpenColabComposer());
+    expect(sent.map((m) => m.type)).not.toContain('NATIVE_REVEAL_ARCHIVE_FILE');
+  });
+});

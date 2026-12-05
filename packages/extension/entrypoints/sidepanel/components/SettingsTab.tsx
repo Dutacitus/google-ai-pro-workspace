@@ -47,6 +47,7 @@ interface SettingsTabProps {
   onSyncRules: () => void;
   onUpdateStorageSettings: (syncEnabled: boolean, moveDownloads: boolean) => void;
   onRefreshStorageStatus: () => void;
+  onBackfillDrive?: () => void;
   onOpenChromeUrl: (url: ChromeInternalUrl) => void;
   onDiagnoseActiveTab: () => void;
   onReloadExtension: () => void;
@@ -86,6 +87,7 @@ export function SettingsTab({
   onSyncRules,
   onUpdateStorageSettings,
   onRefreshStorageStatus,
+  onBackfillDrive,
   onOpenChromeUrl,
   onDiagnoseActiveTab,
   onReloadExtension,
@@ -429,11 +431,24 @@ export function SettingsTab({
               {storageStatus.driveRunning
                 ? '✓ 检测到 Google Drive 桌面版正在运行'
                 : storageStatus.detectedMount
-                ? '检测到历史云盘目录，但 Google Drive 桌面版当前未运行（暂存本地不丢文件）'
+                ? '检测到历史云盘目录，但 Google Drive 桌面版未运行或未安装（素材暂存本地，启动后可补传）'
                 : '未检测到 Google Drive 桌面版（请先安装并登录官方客户端以启用上云同步）'}
             </div>
             <div>当前写入目录：{storageStatus.activeDir}</div>
           </div>
+        )}
+
+        {storageStatus?.syncEnabled && onBackfillDrive && (
+          <button
+            type="button"
+            disabled={isWorking || !storageStatus.driveRunning}
+            onClick={onBackfillDrive}
+            className="sp-btn"
+            style={{ marginTop: 6 }}
+            title="把云盘不可用期间留在本机的归档与素材复制到云盘；不删除本机文件，不覆盖云盘同名文件"
+          >
+            补传本地素材到云盘
+          </button>
         )}
       </div>
 

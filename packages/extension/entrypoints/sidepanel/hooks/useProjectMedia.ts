@@ -15,8 +15,10 @@ import {
   RecentDownloadCandidate,
   restoreProjectMedia,
   sanitizeHiddenMediaByProject,
-  ToolId
+  ToolId,
+  ColabHandoffResult
 } from '@workspace/shared';
+import { DRIVE_COPY_TIMEOUT_MS } from '../lib/ext-message';
 
 /** 需略大于原生宿主的 FFmpeg 超时上限（合成按时长放宽至 4 小时，音频处理通常远小于该值） */
 const COMPOSE_RESPONSE_TIMEOUT_MS = 4 * 60 * 60 * 1000 + 60_000;
@@ -68,6 +70,7 @@ export function useProjectMedia({
   const [composeProgress, setComposeProgress] = useState<ComposeProgressEvent | null>(null);
   const [audioPreview, setAudioPreview] = useState<AudioPreviewState | null>(null);
   const [isProcessingAudio, setIsProcessingAudio] = useState(false);
+  const [colabNotice, setColabNotice] = useState<{ project: string; message: string } | null>(null);
 
   const mediaReqSeqRef = useRef(0);
   const hiddenMediaByProjectRef = useRef(hiddenMediaByProject);
@@ -468,17 +471,32 @@ export function useProjectMedia({
 
   const handleOpenColabComposer = useCallback(async () => {
     const proj = currentProjectRef.current;
-    const res = await sendExtMessage<NativeActionResult<{ filename: string; path: string }>>({
-      type: 'NATIVE_EXPORT_COLAB_NOTEBOOK',
-      payload: { project: proj }
-    });
+    setIsWorking(true);
+    setColabNotice(null);
+    showToast(`正在准备「${proj}」的 Colab 剪辑…`);
+    const res = await sendExtMessage<NativeActionResult<ColabHandoffResult>>(
+      { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK', payload: { project: proj } },
+      DRIVE_COPY_TIMEOUT_MS
+    );
+    setIsWorking(false);
     switchTool('colab');
-    if (res.ok) {
-      showToast(`已生成「${proj}」专用 Colab 剪辑模板并打开 Colab`);
-    } else {
+    if (!res.ok) {
       showToast(`已打开 Colab（导出模板失败：${res.message}）`, true);
+      return;
     }
-  }, [currentProjectRef, sendExtMessage, showToast, switchTool]);
+    // 下一步操作说明较长，常驻在素材页而不是几秒就消失的提示里
+    setColabNotice({ project: proj, message: res.message });
+    showToast('已打开 Colab，下一步见「素材/合成」页顶部说明');
+    if (res.data?.driveReady === false) {
+      const revealed = await sendExtMessage({
+        type: 'NATIVE_REVEAL_ARCHIVE_FILE',
+        payload: { filename: res.data.filename }
+      });
+      if (!revealed.ok) showToast(revealed.message, true);
+    }
+  }, [currentProjectRef, sendExtMessage, setIsWorking, showToast, switchTool]);
+
+  const dismissColabNotice = useCallback(() => setColabNotice(null), []);
 
   return {
     hiddenMediaByProject,
@@ -510,6 +528,8 @@ export function useProjectMedia({
     handleRestoreHiddenMedia,
     handleScanRecentDownloads,
     handleImportDownload,
-    handleOpenColabComposer
+    colabNotice,
+    handleOpenColabComposer,
+    dismissColabNotice
   };
 }

@@ -1,5 +1,8 @@
 import { ActionResult, ExtensionMessage, ToolId } from '@workspace/shared';
 
+/** 云盘补传会复制整批视频素材，远超普通消息的等待时间 */
+export const DRIVE_COPY_TIMEOUT_MS = 10 * 60 * 1000;
+
 /** 向后台发送消息；超时、lastError 与抛出异常都收敛为 `{ ok: false }` */
 export function sendExtMessage<T extends ActionResult = ActionResult>(
   msg: ExtensionMessage,

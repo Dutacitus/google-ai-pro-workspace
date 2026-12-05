@@ -180,6 +180,15 @@ export interface StorageStatus {
   ffmpegAvailable: boolean;
 }
 
+export interface ColabHandoffResult {
+  filename: string;
+  path: string;
+  /** 旧版原生宿主不返回该字段 */
+  driveReady?: boolean;
+  localMediaDir?: string;
+  localMediaCount?: number;
+}
+
 export type ComposeTransition =
   | 'fade'
   | 'fadeblack'
@@ -392,4 +401,5 @@ export type ExtensionMessage =
       type: 'NATIVE_IMPORT_DOWNLOAD';
       payload: { sourcePath: string; project: string; moveFile?: boolean };
     }
-  | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: { project?: string } };
+  | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: { project?: string } }
+  | { type: 'NATIVE_BACKFILL_DRIVE'; payload?: { project?: string } };

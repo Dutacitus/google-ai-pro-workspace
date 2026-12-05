@@ -249,6 +249,17 @@ pub(crate) struct MediaMetaCacheEntry {
     pub(crate) height: Option<u32>,
 }
 
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BackfillReport {
+    pub(crate) copied: usize,
+    pub(crate) skipped: usize,
+    pub(crate) failed: usize,
+    pub(crate) copied_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_error: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StorageStatusResponse {

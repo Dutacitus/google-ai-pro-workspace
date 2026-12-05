@@ -54,6 +54,59 @@ pub(crate) fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> io::Result<()> 
     Ok(())
 }
 
+/// 先复制到同目录临时文件、落盘并核对大小后改名；保留修改时间，素材列表依赖它排序
+pub(crate) fn copy_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
+    let parent = dst.parent().unwrap_or_else(|| Path::new("."));
+    let label = dst.file_name().and_then(|s| s.to_str()).unwrap_or("file");
+    let tmp = unique_tmp_path(parent, label, "part");
+    let result = (|| -> io::Result<()> {
+        let written = fs::copy(src, &tmp)?;
+        let source = fs::metadata(src)?;
+        if written != source.len() {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "复制后大小不一致"));
+        }
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(&tmp) {
+            if let Ok(modified) = source.modified() {
+                let _ = file.set_modified(modified);
+            }
+            file.sync_all()?;
+        }
+        fs::rename(&tmp, dst)
+    })();
+    result.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DriveState {
+    Ready,
+    Unavailable,
+    Disabled,
+}
+
+impl DriveState {
+    pub(crate) fn unavailable_reason(self) -> Option<&'static str> {
+        match self {
+            DriveState::Ready => None,
+            DriveState::Unavailable => Some("Google Drive 桌面版未运行或未找到云盘目录"),
+            DriveState::Disabled => Some("未开启云盘同步"),
+        }
+    }
+}
+
+/// `archive_root` 须来自 `resolve_active_archive_root`：仅当云盘可写时它才不是本机默认目录
+pub(crate) fn drive_state(app_data_root: &Path, archive_root: &Path) -> DriveState {
+    if !load_app_settings(app_data_root).google_drive_sync_enabled {
+        DriveState::Disabled
+    } else if archive_root == default_archive_root() {
+        DriveState::Unavailable
+    } else {
+        DriveState::Ready
+    }
+}
+
 pub(crate) fn append_diag_log(app_data_root: &Path, level: &str, msg: &str) {
     let log_dir = app_data_root.join("logs");
     if fs::create_dir_all(&log_dir).is_err() {
@@ -290,6 +343,11 @@ pub(crate) fn default_archive_root() -> PathBuf {
 
 pub(crate) fn default_downloads_workspace_root() -> PathBuf {
     home_dir().join("Downloads/GoogleAIWorkspace")
+}
+
+/// 云盘不可用时归档与下载素材落在本机的两个根目录
+pub(crate) fn local_workspace_roots() -> [PathBuf; 2] {
+    [default_archive_root(), default_downloads_workspace_root()]
 }
 
 pub(crate) fn load_app_settings(app_data_root: &Path) -> AppSettings {

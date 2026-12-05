@@ -62,6 +62,7 @@ export function SettingsPane({
       onSyncRules={toolsHook.syncRules}
       onUpdateStorageSettings={archiveHook.handleUpdateStorageSettings}
       onRefreshStorageStatus={() => void archiveHook.refreshStorageStatus()}
+      onBackfillDrive={() => void archiveHook.handleBackfillDrive()}
       onOpenChromeUrl={onOpenChromeUrl}
       onDiagnoseActiveTab={toolsHook.handleDiagnoseActiveTab}
       onReloadExtension={onReloadExtension}

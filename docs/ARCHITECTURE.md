@@ -29,7 +29,8 @@
 |  - native-host/src/: 模块化持久连接二进制宿主                          |
 |    * protocol.rs (4字节长度头 JSON 协议，支持长连接流式进度的分帧输出)|
 |    * util.rs (原子写盘、base64 分块编码、路径穿越净化、OS 壳调用)      |
-|    * archive.rs (文本归档 CRUD、云盘开关、Colab Notebook 生成)          |
+|    * archive.rs (文本归档 CRUD、云盘开关、Colab Notebook 生成与交接)  |
+|    * backfill.rs (云盘恢复后补传本机归档与素材)                       |
 |    * media.rs (媒体探测缓存、下载扫描、READ_MEDIA_CHUNK 分块试听读取)   |
 |    * compose.rs (FFmpeg `-progress pipe:1` 流式进度、CANCEL_COMPOSE 强杀 |
 |      清理、多视频 xfade / 图文混剪 / 双轨 amix / PROCESS_AUDIO 裁剪淡出)|
@@ -83,6 +84,12 @@
 | `flowmusic` | Flow Music | `https://www.flowmusic.app/` | `www.flowmusic.app`, `flowmusic.app`, `flowmusic.google`, `flowmusic.google.com`, `labs.google/fx/tools/music-fx` | 账号菜单项整句匹配 AI Credits（账号菜单打开时可读） |
 | `aistudio` | AI Studio (配音) | `https://aistudio.google.com/` | `aistudio.google.com`, `makersuite.google.com` | 免费生成语音配音与长文本 Prompt |
 | `colab` | Colab (剪辑) | `https://colab.research.google.com/` | `colab.research.google.com` | 云端算力在线（不挂载自动填表） |
+
+### Colab 与 Google 云盘交接
+
+- **云盘可写**（同步已开启且 Drive 桌面版运行中）：点击「Colab AI 剪辑」时先把本机残留的当前项目素材补传到云盘，再把预填项目名的笔记本写入 `GoogleAIWorkspace/`。设置页的「补传本地素材到云盘」处理全部项目。补传只复制：不删除本机文件、不覆盖云盘同名文件（内容大小不同时另存为 `-N` 副本）、不跟随符号链接。
+- **云盘不可写**：笔记本写入本机归档目录并在文件管理器中定位，侧边栏常驻显示下一步：在 Colab 上传笔记本，运行第 1 步时上传素材（文件保存进云盘项目目录）。
+- **笔记本**：校验云盘真正挂载；素材拷到运行时本地磁盘处理，结果经 `.part` + 大小校验 + `fsync` 写回；Whisper 模型缓存于 `MyDrive/GoogleAIWorkspace_Models`；释放运行时前核对产物并执行 `drive.flush_and_unmount()`。挂载校验、落盘、模型缓存与释放的思路参考 [EasyColab](https://github.com/wy51ai/easycolab)；其免网页唤醒、后台保活与复制刷新令牌到虚拟机的做法未采用。
 
 ## 四、 模板引擎、创作简报与配置迁移设计
 

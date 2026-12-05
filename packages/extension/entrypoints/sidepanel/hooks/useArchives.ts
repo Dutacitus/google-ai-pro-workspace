@@ -8,6 +8,7 @@ import {
   StorageStatus,
   ToolId
 } from '@workspace/shared';
+import { DRIVE_COPY_TIMEOUT_MS } from '../lib/ext-message';
 
 interface UseArchivesOptions {
   currentProject: string;
@@ -222,6 +223,27 @@ export function useArchives({
     [onStorageSynced, refreshArchivesQuietly, sendExtMessage, setIsWorking, showToast, workingRef]
   );
 
+  const handleBackfillDrive = useCallback(async () => {
+    if (workingRef.current) return;
+    workingRef.current = true;
+    setIsWorking(true);
+    showToast('正在补传本地素材到云盘…');
+    try {
+      const res = await sendExtMessage(
+        { type: 'NATIVE_BACKFILL_DRIVE', payload: {} },
+        DRIVE_COPY_TIMEOUT_MS
+      );
+      if (res.ok) {
+        void refreshArchivesQuietly();
+        onStorageSynced?.();
+      }
+      showToast(res.message, !res.ok);
+    } finally {
+      workingRef.current = false;
+      setIsWorking(false);
+    }
+  }, [onStorageSynced, refreshArchivesQuietly, sendExtMessage, setIsWorking, showToast, workingRef]);
+
   return {
     archiveProjects,
     archiveFiles,
@@ -237,6 +259,7 @@ export function useArchives({
     handleReadArchive,
     handleDeleteArchive,
     handleOpenArchiveDir,
-    handleUpdateStorageSettings
+    handleUpdateStorageSettings,
+    handleBackfillDrive
   };
 }

@@ -1,3 +1,4 @@
+use crate::backfill::{backfill_to_drive, locate_local_media};
 use crate::protocol::{
     ArchiveFileEntry, ArchivePayload, DeleteArchivePayload, ExportColabPayload,
     ListArchivesPayload, NativeResponse, OpenArchiveDirPayload, ReadArchivePayload,
@@ -5,14 +6,14 @@ use crate::protocol::{
     MAX_READ_PREVIEW_BYTES,
 };
 use crate::util::{
-    atomic_write_bytes, detect_google_drive_mount, file_mtime_secs, find_ffmpeg_bin,
+    DriveState, atomic_write_bytes, detect_google_drive_mount, file_mtime_secs, find_ffmpeg_bin,
     find_matching_file_in_dir, load_app_settings, open_dir_in_os, refresh_google_drive_running,
     resolve_active_archive_root, sanitize_filename, sanitize_project, save_app_settings,
     validate_existing_filename,
 };
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn handle_archive_text(archive_root: &Path, payload: ArchivePayload) -> NativeResponse {
     if let Err(e) = fs::create_dir_all(archive_root) {
@@ -278,8 +279,46 @@ pub(crate) fn handle_set_storage_settings(
     NativeResponse::ok_with_data(msg, serde_json::to_value(status).unwrap_or_default())
 }
 
+pub(crate) fn handle_backfill_drive(
+    archive_root: &Path,
+    drive: DriveState,
+    local_roots: &[PathBuf],
+    payload: ExportColabPayload,
+) -> NativeResponse {
+    if let Some(reason) = drive.unavailable_reason() {
+        return NativeResponse::err(format!("{}，暂时无法补传（素材仍保留在本机）", reason));
+    }
+    let project = payload.project.as_deref().and_then(sanitize_project);
+    let report = backfill_to_drive(local_roots, archive_root, project.as_deref());
+    let mut message = if report.copied > 0 {
+        format!(
+            "已补传 {} 个文件到云盘（{:.1} MB），{} 个已存在",
+            report.copied,
+            report.copied_bytes as f64 / 1_048_576.0,
+            report.skipped
+        )
+    } else {
+        format!("云盘无需补传（{} 个文件已存在）", report.skipped)
+    };
+    let ok = report.failed == 0;
+    if !ok {
+        message.push_str(&format!(
+            "；{} 个失败：{}",
+            report.failed,
+            report.last_error.as_deref().unwrap_or("无法读取源文件")
+        ));
+    }
+    NativeResponse {
+        ok,
+        message,
+        data: serde_json::to_value(report).ok(),
+    }
+}
+
 pub(crate) fn handle_export_colab_notebook(
     archive_root: &Path,
+    drive: DriveState,
+    local_roots: &[PathBuf],
     payload: ExportColabPayload,
 ) -> NativeResponse {
     if let Err(e) = fs::create_dir_all(archive_root) {
@@ -321,12 +360,50 @@ pub(crate) fn handle_export_colab_notebook(
     if let Err(e) = atomic_write_bytes(&target, content_to_write.as_bytes()) {
         return NativeResponse::err(format!("导出 Colab 模板失败: {}", e));
     }
-    NativeResponse::ok_with_data(
-        format!("已准备 Colab 剪辑模板：{}", target.display()),
-        serde_json::json!({
-            "filename": filename,
-            "path": target.display().to_string(),
-            "activeDir": archive_root.display().to_string()
-        }),
-    )
+    let project = payload.project.as_deref().and_then(sanitize_project);
+    let mut data = serde_json::json!({
+        "filename": filename,
+        "path": target.display().to_string(),
+        "activeDir": archive_root.display().to_string(),
+        "driveReady": drive == DriveState::Ready
+    });
+    let message = match drive.unavailable_reason() {
+        None => {
+            let report = project
+                .as_deref()
+                .map(|p| backfill_to_drive(local_roots, archive_root, Some(p)))
+                .unwrap_or_default();
+            let mut message = "笔记本已写入云盘 GoogleAIWorkspace".to_string();
+            if report.copied > 0 {
+                message.push_str(&format!("，补传素材 {} 个", report.copied));
+            }
+            if report.failed > 0 {
+                message.push_str(&format!("，{} 个补传失败", report.failed));
+            }
+            message.push_str("；请在 Google 云盘中用 Colab 打开它");
+            data["backfill"] = serde_json::to_value(report).unwrap_or_default();
+            message
+        }
+        Some(reason) => {
+            let (count, dir) = project
+                .as_deref()
+                .map(|p| locate_local_media(local_roots, p))
+                .unwrap_or((0, None));
+            let mut message = format!(
+                "{}：请在 Colab「文件 → 上传笔记本」选择刚定位的 {}",
+                reason, filename
+            );
+            if let Some(dir) = dir {
+                message.push_str(&format!(
+                    "，运行第 1 步时上传素材（本机 {} 个，位于 {}）",
+                    count,
+                    dir.display()
+                ));
+                data["localMediaDir"] = serde_json::Value::String(dir.display().to_string());
+            }
+            data["localMediaCount"] = serde_json::json!(count);
+            message
+        }
+    };
+    NativeResponse::ok_with_data(message, data)
 }

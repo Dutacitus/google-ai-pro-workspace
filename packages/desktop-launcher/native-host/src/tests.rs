@@ -4,14 +4,15 @@ use crate::compose::{
     handle_compose_image_video, handle_compose_project_video, normalize_transition,
     resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
 };
+use crate::archive::{handle_backfill_drive, handle_export_colab_notebook};
 use crate::media::{find_safe_project_file, handle_delete_media_file};
-use crate::protocol::{MediaMetaCacheEntry, ProfileQuotaSnapshot, MAX_MSG_LEN};
+use crate::protocol::{ExportColabPayload, MediaMetaCacheEntry, ProfileQuotaSnapshot, MAX_MSG_LEN};
 use crate::quota::{
     extract_profile_id_from_cmdline, extract_profile_id_from_win_proc_table,
     parse_win_proc_chain_json, WinProcInfo,
 };
 use crate::util::{
-    atomic_write_bytes, find_ffmpeg_bin, find_ffprobe_bin, run_command_with_timeout,
+    DriveState, atomic_write_bytes, find_ffmpeg_bin, find_ffprobe_bin, run_command_with_timeout,
     sanitize_filename, sanitize_project,
 };
 use std::collections::HashMap;
@@ -333,15 +334,143 @@ fn sync_media_file_copies_and_moves_safely() {
 }
 
 #[test]
+fn colab_handoff_backfills_project_media_when_drive_is_ready() {
+    let drive = temp_dir("handoff_drive");
+    let archive = temp_dir("handoff_archive");
+    let downloads = temp_dir("handoff_downloads");
+    fs::create_dir_all(downloads.join("短片X")).unwrap();
+    fs::create_dir_all(downloads.join("别的项目")).unwrap();
+    fs::write(downloads.join("短片X/shot.mp4"), b"video").unwrap();
+    fs::write(downloads.join("别的项目/other.mp4"), b"other").unwrap();
+    let roots = [archive.clone(), downloads.clone()];
+    let payload = || ExportColabPayload {
+        project: Some("短片X".into()),
+    };
+
+    let resp = handle_export_colab_notebook(&drive, DriveState::Ready, &roots, payload());
+    assert!(resp.ok, "{}", resp.message);
+    let data = resp.data.unwrap();
+    assert_eq!(data["driveReady"], true);
+    assert_eq!(data["backfill"]["copied"], 1);
+    assert_eq!(fs::read(drive.join("短片X/shot.mp4")).unwrap(), b"video");
+    assert!(!drive.join("别的项目").exists());
+    assert!(downloads.join("短片X/shot.mp4").is_file());
+
+    let again = handle_export_colab_notebook(&drive, DriveState::Ready, &roots, payload());
+    assert_eq!(again.data.unwrap()["backfill"]["copied"], 0);
+
+    for dir in [drive, archive, downloads] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn colab_handoff_points_at_local_media_when_drive_is_unavailable() {
+    let archive = temp_dir("offline_archive");
+    let downloads = temp_dir("offline_downloads");
+    fs::create_dir_all(downloads.join("短片X")).unwrap();
+    fs::write(downloads.join("短片X/shot.mp4"), b"video").unwrap();
+    fs::write(downloads.join("短片X/bgm.mp3"), b"audio").unwrap();
+    let roots = [archive.clone(), downloads.clone()];
+    let payload = ExportColabPayload {
+        project: Some("短片X".into()),
+    };
+
+    let resp = handle_export_colab_notebook(&archive, DriveState::Unavailable, &roots, payload);
+    assert!(resp.ok, "{}", resp.message);
+    assert!(resp.message.contains("上传笔记本"), "{}", resp.message);
+    let data = resp.data.unwrap();
+    assert_eq!(data["driveReady"], false);
+    assert_eq!(data["localMediaCount"], 2);
+    assert_eq!(
+        data["localMediaDir"],
+        downloads.join("短片X").display().to_string()
+    );
+    assert!(!archive.join("短片X").exists());
+
+    let refused = handle_backfill_drive(
+        &archive,
+        DriveState::Unavailable,
+        &roots,
+        ExportColabPayload::default(),
+    );
+    assert!(!refused.ok);
+
+    for dir in [archive, downloads] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn drive_backfill_is_idempotent_and_never_overwrites() {
+    let drive = temp_dir("backfill_drive");
+    let archive = temp_dir("backfill_archive");
+    let downloads = temp_dir("backfill_downloads");
+    fs::create_dir_all(archive.join("甲")).unwrap();
+    fs::create_dir_all(downloads.join("甲")).unwrap();
+    fs::create_dir_all(drive.join("甲")).unwrap();
+    fs::write(archive.join("root-note.md"), b"note").unwrap();
+    fs::write(archive.join("甲/prompt.txt"), b"prompt").unwrap();
+    fs::write(downloads.join("甲/clip.mp4"), b"local-version").unwrap();
+    fs::write(downloads.join("甲/.hidden.mp4"), b"x").unwrap();
+    fs::write(downloads.join("甲/setup.exe"), b"x").unwrap();
+    fs::write(drive.join("甲/clip.mp4"), b"cloud").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/hosts", downloads.join("甲/link.txt")).unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(86_400);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(downloads.join("甲/clip.mp4"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let roots = [archive.clone(), downloads.clone()];
+
+    let first = handle_backfill_drive(
+        &drive,
+        DriveState::Ready,
+        &roots,
+        ExportColabPayload::default(),
+    );
+    assert!(first.ok, "{}", first.message);
+    assert_eq!(first.data.unwrap()["copied"], 3);
+    assert_eq!(fs::read(drive.join("甲/clip.mp4")).unwrap(), b"cloud");
+    assert_eq!(fs::read(drive.join("甲/clip-1.mp4")).unwrap(), b"local-version");
+    let copied_at = fs::metadata(drive.join("甲/clip-1.mp4"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(copied_at.duration_since(old).unwrap_or_default() < Duration::from_secs(2));
+    assert!(drive.join("root-note.md").is_file());
+    assert!(!drive.join("甲/.hidden.mp4").exists());
+    assert!(!drive.join("甲/setup.exe").exists());
+    assert!(!drive.join("甲/link.txt").exists());
+
+    let second = handle_backfill_drive(
+        &drive,
+        DriveState::Ready,
+        &roots,
+        ExportColabPayload::default(),
+    );
+    let report = second.data.unwrap();
+    assert_eq!(report["copied"], 0);
+    assert_eq!(report["skipped"], 3);
+
+    for dir in [drive, archive, downloads] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
 fn export_colab_notebook_writes_valid_json() {
     let root = temp_dir("colab_nb");
-    let app_data = temp_dir("colab_data");
-
-    let resp = dispatch_request(
-        r#"{"action":"EXPORT_COLAB_NOTEBOOK","payload":{"project":"短片X"}}"#,
+    let resp = handle_export_colab_notebook(
         &root,
-        &app_data,
-        None,
+        DriveState::Disabled,
+        &[],
+        ExportColabPayload {
+            project: Some("短片X".into()),
+        },
     );
     assert!(resp.ok, "{}", resp.message);
     let nb_path = root.join("GoogleAIWorkspace_Composer.ipynb");
@@ -350,11 +479,10 @@ fn export_colab_notebook_writes_valid_json() {
     let raw = fs::read_to_string(&nb_path).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(parsed["nbformat"], 4);
-    assert!(parsed["cells"].as_array().unwrap().len() >= 4);
-    assert!(raw.contains("短片X"));
+    assert!(parsed["cells"].as_array().unwrap().len() >= 5);
+    assert!(raw.contains("PROJECT_NAME = \\\"短片X\\\""));
 
     let _ = fs::remove_dir_all(&root);
-    let _ = fs::remove_dir_all(&app_data);
 }
 
 #[test]

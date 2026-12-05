@@ -5,10 +5,10 @@ use crate::protocol::{
     SyncMediaFilePayload, MAX_AUDIO_PREVIEW_BYTES, MAX_MEDIA_CHUNK_BYTES, MAX_META_CACHE_ENTRIES,
 };
 use crate::util::{
+    copy_file_atomic,
     append_diag_log, atomic_write_bytes, detect_media_kind, encode_base64, file_mtime_secs,
     find_ffprobe_bin, find_matching_file_in_dir, load_app_settings, open_file_in_os,
-    reveal_file_in_os, sanitize_filename, sanitize_project, unique_dest_path, unique_tmp_path,
-    validate_existing_filename,
+    reveal_file_in_os, sanitize_filename, sanitize_project, unique_dest_path, validate_existing_filename,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -112,28 +112,15 @@ pub(crate) fn handle_sync_media_file(
         .move_file
         .unwrap_or(settings.move_downloads_to_workspace);
 
-    let copy_atomic = |src: &Path, dst: &Path| -> Result<(), String> {
-        let tmp = unique_tmp_path(&target_dir, &safe_name, "part");
-        if let Err(e) = fs::copy(src, &tmp) {
-            let _ = fs::remove_file(&tmp);
-            return Err(format!("复制素材失败: {}", e));
-        }
-        if let Err(e) = fs::rename(&tmp, dst) {
-            let _ = fs::remove_file(&tmp);
-            return Err(format!("提交素材文件失败: {}", e));
-        }
-        Ok(())
-    };
-
     if should_move {
         if fs::rename(&canon_source, &dest).is_err() {
-            if let Err(msg) = copy_atomic(&canon_source, &dest) {
+            if let Err(msg) = copy_file_atomic(&canon_source, &dest) {
                 append_diag_log(app_data_root, "ERROR", &msg);
                 return NativeResponse::err(msg);
             }
             let _ = fs::remove_file(&canon_source);
         }
-    } else if let Err(msg) = copy_atomic(&canon_source, &dest) {
+    } else if let Err(msg) = copy_file_atomic(&canon_source, &dest) {
         append_diag_log(app_data_root, "ERROR", &msg);
         return NativeResponse::err(msg);
     }

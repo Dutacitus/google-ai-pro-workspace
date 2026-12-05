@@ -67,6 +67,8 @@ export function ArchivesPane({
       onScanRecentDownloads={mediaHook.handleScanRecentDownloads}
       onImportDownload={mediaHook.handleImportDownload}
       onOpenColabComposer={mediaHook.handleOpenColabComposer}
+      colabNotice={mediaHook.colabNotice}
+      onDismissColabNotice={mediaHook.dismissColabNotice}
       onReadArchive={archiveHook.handleReadArchive}
       onDeleteArchive={archiveHook.handleDeleteArchive}
       onOpenArchiveDir={archiveHook.handleOpenArchiveDir}

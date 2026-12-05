@@ -57,6 +57,8 @@ export interface ArchivesTabProps {
   onScanRecentDownloads: () => void;
   onImportDownload: (sourcePath: string, moveFile: boolean) => void;
   onOpenColabComposer: () => void;
+  colabNotice?: { project: string; message: string } | null;
+  onDismissColabNotice?: () => void;
   onReadArchive: (entry: ArchiveFileEntry) => void;
   onDeleteArchive: (entry: ArchiveFileEntry) => void;
   onOpenArchiveDir: (project?: string) => void;
@@ -97,6 +99,8 @@ export function ArchivesTab({
   onScanRecentDownloads,
   onImportDownload,
   onOpenColabComposer,
+  colabNotice,
+  onDismissColabNotice,
   onReadArchive,
   onDeleteArchive,
   onOpenArchiveDir,
@@ -134,6 +138,7 @@ export function ArchivesTab({
           <button
             type="button"
             onClick={onOpenColabComposer}
+            disabled={isWorking}
             className="sp-btn sp-btn-primary"
             title={`生成已预填「${currentProject}」的剪辑 Notebook 并打开 Google Colab`}
           >
@@ -154,6 +159,24 @@ export function ArchivesTab({
           </button>
         </div>
       </div>
+
+      {colabNotice && colabNotice.project === currentProject && (
+        <div
+          role="status"
+          className="sp-card"
+          style={{ fontSize: 11, lineHeight: 1.5, marginBottom: 8, wordBreak: 'break-all' }}
+        >
+          <div>{colabNotice.message}</div>
+          <button
+            type="button"
+            onClick={onDismissColabNotice}
+            className="sp-btn sp-btn-ghost sp-btn-icon"
+            style={{ marginTop: 4 }}
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
       <MediaComposerPanel
         currentProject={currentProject}
