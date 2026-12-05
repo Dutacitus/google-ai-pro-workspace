@@ -462,6 +462,43 @@ fn drive_backfill_is_idempotent_and_never_overwrites() {
 }
 
 #[test]
+fn drive_backfill_treats_sanitized_and_original_names_as_one_file() {
+    let drive = temp_dir("dedup_drive");
+    let archive = temp_dir("dedup_archive");
+    let downloads = temp_dir("dedup_downloads");
+    fs::create_dir_all(archive.join("甲")).unwrap();
+    fs::create_dir_all(downloads.join("甲")).unwrap();
+    // 归集过的副本文件名经过净化，浏览器下载目录里保留原名
+    fs::write(archive.join("甲/shot__a.mp4"), b"same-video").unwrap();
+    fs::write(downloads.join("甲/shot…_a.mp4"), b"same-video").unwrap();
+    fs::write(downloads.join("甲/only…here.mp4"), b"only").unwrap();
+    let roots = [archive.clone(), downloads.clone()];
+    let run = || {
+        handle_backfill_drive(
+            &drive,
+            DriveState::Ready,
+            &roots,
+            ExportColabPayload::default(),
+        )
+        .data
+        .unwrap()
+    };
+
+    assert_eq!(run()["copied"], 2);
+    let mut names: Vec<String> = fs::read_dir(drive.join("甲"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["only_here.mp4", "shot__a.mp4"]);
+    assert_eq!(run()["copied"], 0);
+
+    for dir in [drive, archive, downloads] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
 fn export_colab_notebook_writes_valid_json() {
     let root = temp_dir("colab_nb");
     let resp = handle_export_colab_notebook(

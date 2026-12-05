@@ -1,7 +1,9 @@
 //! 云盘未运行期间落在本机的归档与素材，在云盘可用后补传过去；以及 Colab 交接所需的本机素材统计。
 
 use crate::protocol::BackfillReport;
-use crate::util::{copy_file_atomic, detect_media_kind, sanitize_project, unique_dest_path};
+use crate::util::{
+    copy_file_atomic, detect_media_kind, sanitize_filename, sanitize_project, unique_dest_path,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,22 +46,32 @@ fn visible_entries(dir: &Path, want_dirs: bool) -> Vec<(String, PathBuf)> {
     found
 }
 
-/// 同名（含此前补传时追加的 `-N` 后缀）且大小一致即视为已在云盘
-fn already_present(dest_dir: &Path, name: &str, size: u64) -> bool {
-    let same_size = |p: &Path| fs::metadata(p).map(|m| m.len() == size).unwrap_or(false);
-    if same_size(&dest_dir.join(name)) {
+/// `candidate` 是否为 `name` 本身或其追加 `-N` 后缀的副本
+fn is_name_or_copy(candidate: &str, name: &str) -> bool {
+    if candidate == name {
         return true;
     }
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    (1..1000)
-        .map(|idx| match ext {
-            "" => dest_dir.join(format!("{}-{}", stem, idx)),
-            e => dest_dir.join(format!("{}-{}.{}", stem, idx, e)),
-        })
-        .take_while(|p| p.exists())
-        .any(|p| same_size(&p))
+    let suffix = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| format!(".{}", e))
+        .unwrap_or_default();
+    candidate
+        .strip_prefix(stem)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .and_then(|rest| rest.strip_suffix(suffix.as_str()))
+        .map(|idx| !idx.is_empty() && idx.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+/// 按净化后的文件名比较（浏览器原名里的 `…` 与归集后的 `_` 是同一素材），大小一致即视为已在云盘
+fn already_present(dest_dir: &Path, safe_name: &str, size: u64) -> bool {
+    visible_entries(dest_dir, false).iter().any(|(name, path)| {
+        is_name_or_copy(&sanitize_filename(name), safe_name)
+            && fs::metadata(path).map(|m| m.len() == size).unwrap_or(false)
+    })
 }
 
 fn backfill_dir(source_dir: &Path, dest_dir: &Path, report: &mut BackfillReport) {
@@ -76,13 +88,14 @@ fn backfill_dir(source_dir: &Path, dest_dir: &Path, report: &mut BackfillReport)
             report.failed += 1;
             continue;
         };
-        if already_present(dest_dir, &name, size) {
+        let safe_name = sanitize_filename(&name);
+        if already_present(dest_dir, &safe_name, size) {
             report.skipped += 1;
             continue;
         }
         let copied = fs::create_dir_all(dest_dir)
             .map_err(|e| e.to_string())
-            .and_then(|_| copy_file_atomic(&path, &unique_dest_path(dest_dir, &name)));
+            .and_then(|_| copy_file_atomic(&path, &unique_dest_path(dest_dir, &safe_name)));
         match copied {
             Ok(()) => {
                 report.copied += 1;
