@@ -146,7 +146,7 @@ export function classifyNonCreationPageHint(toolId: ToolId, url: string): string
     (hostname === 'notebook.google.com' || hostname === 'notebooklm.google.com') &&
     (pathname === '/' || pathname === '')
   ) {
-    return 'NotebookLM 当前在首页列表，请先打开或新建一个笔记本后再派发';
+    return 'Gemini Notebook（原 NotebookLM）当前在首页列表，请先打开或新建一个笔记本后再派发';
   }
 
   if (toolId === 'flow') {

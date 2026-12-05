@@ -77,7 +77,14 @@ async function takePendingDownload(downloadId: number): Promise<PendingDownloadR
   return fromMem ?? fromSession;
 }
 
-export function registerDownloadListeners(flashActionBadge: (text: string, color: string) => void): void {
+export function registerDownloadListeners(
+  flashActionBadge: (text: string, color: string) => void,
+  linkToStoryboard?: (download: {
+    project: string;
+    toolId: string;
+    filename: string;
+  }) => Promise<string | undefined>
+): void {
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     const syncMatched = detectMediaDownloadSync(item);
     const needTabCheck = !syncMatched && mayBeFlowSignedDownload(item);
@@ -146,14 +153,21 @@ export function registerDownloadListeners(flashActionBadge: (text: string, color
             action: 'SYNC_MEDIA_FILE',
             payload: { sourcePath: item.filename, project }
           },
-          (resp: NativeActionResult<{ filename?: string }> | undefined) => {
+          async (resp: NativeActionResult<{ filename?: string }> | undefined) => {
             const err = chrome.runtime.lastError;
             const ok = !err && Boolean(resp?.ok);
             const filename = resp?.data?.filename || fallbackFilename;
             const message = err
               ? `归集失败（${err.message}）`
               : resp?.message || (ok ? `已归集 ${filename}` : '素材归集失败');
+            const linkedItem =
+              ok && tracked
+                ? await linkToStoryboard?.({ project, toolId: tracked.toolId, filename }).catch(
+                    () => undefined
+                  )
+                : undefined;
             const event: MediaSyncEvent = {
+              ...(linkedItem ? { linkedItem } : {}),
               ok,
               project,
               filename,

@@ -28,7 +28,10 @@ export function useToast() {
       setToast(msg);
       setToastIsError(isError);
       setToastAction(action ?? null);
-      timerRef.current = setTimeout(dismissToast, action ? 5800 : 3400);
+      // 错误提示要等用户看到后自己关掉
+      if (isError) return;
+      const readingMs = Math.min(9000, Math.max(3400, msg.length * 110));
+      timerRef.current = setTimeout(dismissToast, action ? Math.max(5800, readingMs) : readingMs);
     },
     [clearTimer, dismissToast]
   );

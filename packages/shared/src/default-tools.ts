@@ -8,6 +8,10 @@ import { ToolConfig } from './types';
 const CREDIT_BALANCE_REGEX =
   '(?:(?:(?:AI ?)?credits?|积分|余额|学分) ?[:：]? ?(\\d[\\d,]*)|(\\d[\\d,]*) ?(?:个 ?)?(?:(?:Google )?Flow ?(?:credits?|点数)|(?:AI ?)?(?:credits?|积分)|AI ?点数|学分|信用点数?))';
 
+/** 生成设置面板里的消耗提示，如「生成将消耗 24 个点数」 */
+const GENERATION_COST_REGEX =
+  '(?:生成将消耗|generat(?:ion|ing) will (?:use|cost)) ?(\\d[\\d,]*) ?(?:个 ?)?(?:点数|积分|credits?)';
+
 export const DEFAULT_TOOLS: ToolConfig[] = [
   {
     id: 'gemini',
@@ -27,7 +31,7 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
   },
   {
     id: 'notebooklm',
-    name: 'NotebookLM',
+    name: 'Gemini Notebook',
     urlPrefixes: ['https://notebook.google.com', 'https://notebooklm.google.com'],
     defaultUrl: 'https://notebook.google.com/',
     promptInputSelector: 'textarea.query-box-input, textarea, [contenteditable="true"]',
@@ -71,6 +75,7 @@ export const DEFAULT_TOOLS: ToolConfig[] = [
         'aside'
       ],
       regex: CREDIT_BALANCE_REGEX,
+      costRegex: GENERATION_COST_REGEX,
       format: '剩余: $1 积分',
       fallbackText: '等待同步积分'
     }

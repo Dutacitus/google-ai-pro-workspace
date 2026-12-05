@@ -19,6 +19,7 @@ import {
   openOrFocusTool,
   sendTabMessageWithHeal
 } from './prompt-dispatcher';
+import { rememberToolPage } from './tool-pages';
 
 const ALLOWED_CHROME_URLS = new Set([
   'chrome://extensions/shortcuts',
@@ -44,7 +45,9 @@ const NATIVE_FORWARD_ACTIONS: Partial<Record<ExtensionMessage['type'], string>> 
   NATIVE_SCAN_RECENT_DOWNLOADS: 'SCAN_RECENT_DOWNLOADS',
   NATIVE_IMPORT_DOWNLOAD: 'IMPORT_DOWNLOAD_FILE',
   NATIVE_EXPORT_COLAB_NOTEBOOK: 'EXPORT_COLAB_NOTEBOOK',
-  NATIVE_BACKFILL_DRIVE: 'BACKFILL_DRIVE'
+  NATIVE_BACKFILL_DRIVE: 'BACKFILL_DRIVE',
+  NATIVE_SAVE_COLAB_PLAN: 'SAVE_COLAB_PLAN',
+  NATIVE_GET_COLAB_STATUS: 'GET_COLAB_STATUS'
 };
 
 export interface MessageRouterDeps {
@@ -121,6 +124,26 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
       const usage = (res.usage as Record<string, UsageStats> | undefined) ?? {};
       usage[toolId] = recordDailyUsage(usage[toolId]);
       await chrome.storage.local.set({ usage });
+      scheduleQuotaSync();
+    });
+
+  /** 提交生成后按页面标注的消耗估算余额；下次真实读数会覆盖 */
+  const consumeQuota = (toolId: ToolId, cost: number) =>
+    enqueueStorageOp(async () => {
+      if (!Number.isInteger(cost) || cost <= 0 || cost > 100_000) return;
+      if (!(await isKnownTool(toolId))) return;
+      const res = await chrome.storage.local.get('quotas');
+      const quotas = (res.quotas as Record<string, QuotaState> | undefined) ?? {};
+      const prev = quotas[toolId];
+      if (prev?.status !== 'ok' || prev.numericValue === undefined) return;
+      const numericValue = Math.max(0, prev.numericValue - cost);
+      quotas[toolId] = {
+        ...prev,
+        numericValue,
+        estimated: true,
+        text: `约剩余: ${numericValue} 积分（估算）`
+      };
+      await chrome.storage.local.set({ quotas });
       scheduleQuotaSync();
     });
 
@@ -248,10 +271,12 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
       return { ok: false, message: resp?.message || '当前页面暂不支持提取或内容为空' };
     }
     await chrome.storage.local.set({ draftPrompt: resp.message, draftUpdatedAt: Date.now() });
+    const grabbedFrom = matchToolByUrl(await getTools(true), tab.url);
+    if (grabbedFrom) await enqueueStorageOp(() => rememberToolPage(grabbedFrom.id, tab.url));
     return { ok: true, message: resp.message };
   };
 
-  const openToolUrl = async (raw: string): Promise<ActionResult> => {
+  const openToolUrl = async (raw: string, reload = false): Promise<ActionResult> => {
     let parsed: URL;
     try {
       parsed = new URL(raw);
@@ -273,6 +298,8 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
         await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
       }
       await chrome.tabs.update(existing.id, { active: true });
+      // 页面内容来自刚刚改写过的文件时需要重新载入
+      if (reload) await chrome.tabs.reload(existing.id);
     } else {
       await chrome.tabs.create({ url: parsed.href, active: true });
     }
@@ -321,6 +348,9 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
       case 'INCREMENT_USAGE':
         incrementUsage(msg.payload?.toolId).catch(() => {});
         return false;
+      case 'CONSUME_QUOTA':
+        consumeQuota(msg.payload?.toolId, msg.payload?.cost).catch(() => {});
+        return false;
       case 'REFRESH_QUOTA':
         return respondWith(refreshQuota(msg.payload.toolId), sendResponse, '刷新额度');
       case 'REFRESH_ALL_QUOTAS':
@@ -365,7 +395,7 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
         return false;
       case 'OPEN_TOOL_URL':
         return respondWith(
-          openToolUrl(msg.payload?.url?.trim() || ''),
+          openToolUrl(msg.payload?.url?.trim() || '', msg.payload?.reload === true),
           sendResponse,
           '打开页面'
         );

@@ -24,6 +24,7 @@ import {
   QUOTA_SYNC_ALARM_NAME,
   SnapshotSyncResponse
 } from '../background/quota-sync';
+import { createStoryboardDownloadLinker } from '../background/storyboard-link';
 
 const COMMAND_TO_TOOL: Record<string, ToolId> = {
   'switch-gemini': 'gemini',
@@ -184,7 +185,7 @@ export default defineBackground(() => {
     runCommand(command).catch(() => flashActionBadge('!', '#ea4335'));
   });
 
-  registerDownloadListeners(flashActionBadge);
+  registerDownloadListeners(flashActionBadge, createStoryboardDownloadLinker(enqueueStorageOp));
 
   void syncRemoteRules();
   chrome.alarms.create('sync-rules', { periodInMinutes: 360 });

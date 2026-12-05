@@ -76,7 +76,7 @@ export const SUBFILTER_GROUPS: Partial<
   ]
 };
 
-export const SHOT_COUNT_OPTIONS = [4, 5, 6, 8, 10, 12] as const;
+export const SHOT_COUNT_OPTIONS = [2, 3, 4, 5, 6, 8, 10, 12] as const;
 
 export const PLACEHOLDER_SNIPPETS: Array<{ label: string; snippet: string }> = [
   { label: '+主题', snippet: '{{主题}}' },

@@ -10,7 +10,7 @@ interface ToastBarProps {
 export function ToastBar({ toast, isError, action, onDismiss }: ToastBarProps) {
   if (!toast) return null;
   return (
-    <div className={`toast-bar${isError ? ' is-error' : ''}`}>
+    <div className={`toast-bar${isError ? ' is-error' : ''}`} role={isError ? 'alert' : 'status'}>
       <span>{toast}</span>
       {action && (
         <button
@@ -22,6 +22,16 @@ export function ToastBar({ toast, isError, action, onDismiss }: ToastBarProps) {
           }}
         >
           {action.label}
+        </button>
+      )}
+      {isError && (
+        <button
+          type="button"
+          aria-label="关闭提示"
+          className="sp-btn sp-btn-ghost sp-btn-icon"
+          onClick={onDismiss}
+        >
+          ×
         </button>
       )}
     </div>

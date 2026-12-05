@@ -228,6 +228,18 @@ export function validateRemoteRulesConfig(raw: unknown): RemoteRulesValidationRe
         }
         cleanRule.regex = patch.quotaRule.regex;
       }
+      if (patch.quotaRule.costRegex !== undefined) {
+        if (
+          !isValidNonEmptyString(patch.quotaRule.costRegex, 256) ||
+          !isSafeRegexPattern(patch.quotaRule.costRegex)
+        ) {
+          return {
+            ok: false,
+            error: `工具 ${id} 的 quotaRule.costRegex 正则表达式无效或存在回溯风险（避免嵌套量词与反向引用）`
+          };
+        }
+        cleanRule.costRegex = patch.quotaRule.costRegex;
+      }
       if (patch.quotaRule.format !== undefined) {
         if (typeof patch.quotaRule.format !== 'string' || patch.quotaRule.format.length > 128) {
           return { ok: false, error: `工具 ${id} 的 quotaRule.format 无效` };

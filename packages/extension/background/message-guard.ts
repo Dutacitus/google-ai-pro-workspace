@@ -4,6 +4,7 @@ import { ExtensionMessage, QuotaState } from '@workspace/shared';
 export const CONTENT_SCRIPT_MESSAGE_TYPES: ReadonlySet<ExtensionMessage['type']> = new Set([
   'UPDATE_QUOTA',
   'INCREMENT_USAGE',
+  'CONSUME_QUOTA',
   'SWITCH_TOOL',
   'OPEN_ALL_TOOLS'
 ]);

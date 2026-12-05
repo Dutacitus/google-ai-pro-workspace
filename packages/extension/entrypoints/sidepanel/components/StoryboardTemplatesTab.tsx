@@ -75,6 +75,9 @@ interface StoryboardTemplatesTabProps {
   onResetAllStoryboard: () => void;
   onRemoveStoryboardItem: (id: string) => void;
   onClearCompletedStoryboard: () => void;
+  onToggleStoryboardKind?: (id: string) => void;
+  onUnlinkStoryboardDownload?: (id: string) => void;
+  onGrabAndSplit?: () => void;
   onDispatchTextTo: (
     toolId: ToolId,
     text: string,
@@ -143,6 +146,9 @@ export function StoryboardTemplatesTab({
   onResetAllStoryboard,
   onRemoveStoryboardItem,
   onClearCompletedStoryboard,
+  onToggleStoryboardKind,
+  onUnlinkStoryboardDownload,
+  onGrabAndSplit,
   onDispatchTextTo,
   onApplyTemplateToDraft,
   onAddTemplate,
@@ -393,6 +399,9 @@ export function StoryboardTemplatesTab({
         onResetAllStoryboard={onResetAllStoryboard}
         onRemoveStoryboardItem={onRemoveStoryboardItem}
         onClearCompletedStoryboard={onClearCompletedStoryboard}
+        onToggleStoryboardKind={onToggleStoryboardKind}
+        onUnlinkStoryboardDownload={onUnlinkStoryboardDownload}
+        onGrabAndSplit={onGrabAndSplit}
         onDispatchTextTo={onDispatchTextTo}
         onApplyTemplateToDraft={onApplyTemplateToDraft}
       />

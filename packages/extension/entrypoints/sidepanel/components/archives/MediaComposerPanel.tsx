@@ -18,11 +18,13 @@ import { ComposeOptionsRow } from './composer/ComposeOptionsRow';
 import { ComposePresetBar } from './composer/ComposePresetBar';
 import { ComposeProgressBox } from './composer/ComposeProgressBox';
 import { ComposeSubmitButton } from './composer/ComposeSubmitButton';
+import { EmptySelectionHint } from './composer/EmptySelectionHint';
 import { HiddenMediaList } from './composer/HiddenMediaList';
 import { ImportDrawer } from './composer/ImportDrawer';
 import { OutputRecords } from './composer/OutputRecords';
 import { SortableMediaList } from './composer/SortableMediaList';
 import { SourceAssetList } from './composer/SourceAssetList';
+import { useColabPlanSync } from './composer/useColabPlanSync';
 import { useComposePresets } from './composer/useComposePresets';
 import { useComposerSelection } from './composer/useComposerSelection';
 import { useComposeSettings } from './composer/useComposeSettings';
@@ -62,6 +64,10 @@ interface MediaComposerPanelProps {
   onImportDownload: (sourcePath: string, moveFile: boolean) => void;
   /** 持续写入当前合成设置，供「Colab AI 剪辑」读取 */
   colabPlanRef?: MutableRefObject<ColabComposePlan | undefined>;
+  /** 云盘可用且素材已载入时传入：设置变化后同步给 Colab */
+  onSyncColabPlan?: (project: string, plan: ColabComposePlan) => void;
+  showEmptySelectionHint?: boolean;
+  onDismissEmptySelectionHint?: () => void;
 }
 
 export function MediaComposerPanel({
@@ -90,20 +96,31 @@ export function MediaComposerPanel({
   onRestoreHiddenMedia,
   onScanRecentDownloads,
   onImportDownload,
-  colabPlanRef
+  colabPlanRef,
+  onSyncColabPlan,
+  showEmptySelectionHint = false,
+  onDismissEmptySelectionHint
 }: MediaComposerPanelProps) {
   const [showImportDrawer, setShowImportDrawer] = useState(false);
   const [showSubtitleDrawer, setShowSubtitleDrawer] = useState(false);
-  const [subtitleText, setSubtitleText] = useState('');
 
-  const { videos, slides, tracks, images, audios, outputs, composeMode, setComposeMode } =
-    useComposerSelection(media, currentProject);
+  const {
+    videos,
+    slides,
+    tracks,
+    images,
+    audios,
+    outputs,
+    composeMode,
+    setComposeMode,
+    subtitleText,
+    setSubtitleText
+  } = useComposerSelection(media, currentProject);
   const settings = useComposeSettings();
   const presets = useComposePresets();
   const { selectedVoiceover, selectedAudio, selectedVoiceoverDur, selectedBgmDur } = tracks;
 
   useEffect(() => {
-    setSubtitleText('');
     setShowSubtitleDrawer(false);
     setShowImportDrawer(false);
   }, [currentProject]);
@@ -149,23 +166,33 @@ export function MediaComposerPanel({
   const hasProjectVideo = [...media, ...hiddenMedia].some(
     (m) => m.kind === 'video' && !m.isOutput
   );
+  const colabPlan: ColabComposePlan | undefined = hasProjectVideo
+    ? {
+        videoFilenames: videos.selectedOrdered,
+        ...buildComposeOptions({
+          ...settings,
+          audioFilename: selectedAudio,
+          voiceoverFilename: selectedVoiceover,
+          subtitleText
+        })
+      }
+    : undefined;
   useEffect(() => {
     if (!colabPlanRef) return;
-    colabPlanRef.current = hasProjectVideo
-      ? {
-          videoFilenames: videos.selectedOrdered,
-          ...buildComposeOptions({
-            ...settings,
-            audioFilename: selectedAudio,
-            voiceoverFilename: selectedVoiceover,
-            subtitleText
-          })
-        }
-      : undefined;
+    colabPlanRef.current = colabPlan;
     return () => {
       colabPlanRef.current = undefined;
     };
   });
+  useColabPlanSync(currentProject, colabPlan, onSyncColabPlan);
+
+  const hiddenVideoNames = hiddenMedia
+    .filter((m) => m.kind === 'video' && !m.isOutput)
+    .map((m) => m.filename);
+  const nothingSelected = hasProjectVideo && videos.selectedOrdered.length === 0;
+  useEffect(() => {
+    if (showEmptySelectionHint && !nothingSelected) onDismissEmptySelectionHint?.();
+  }, [showEmptySelectionHint, nothingSelected, onDismissEmptySelectionHint]);
 
   const latestOutputFilename =
     lastComposedOutput?.project === currentProject
@@ -229,6 +256,19 @@ export function MediaComposerPanel({
         </div>
       </div>
 
+      {showEmptySelectionHint && nothingSelected && (
+        <EmptySelectionHint
+          hiddenVideoCount={hiddenVideoNames.length}
+          visibleVideoCount={videos.orderedNames.length}
+          onSelectAll={videos.toggleAll}
+          onRestoreAll={() => {
+            videos.reselect(hiddenVideoNames);
+            onRestoreHiddenMedia(currentProject);
+          }}
+          onDismiss={() => onDismissEmptySelectionHint?.()}
+        />
+      )}
+
       {showImportDrawer && (
         <ImportDrawer
           recentDownloads={recentDownloads}
@@ -263,7 +303,7 @@ export function MediaComposerPanel({
         <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45, marginBottom: 6 }}>
           {hiddenMedia.length > 0
             ? '当前合成列表已清空（本地原文件均已保留），可在下方「已移出列表的素材」随时恢复。'
-            : '当前项目暂无视频或图片素材。在 Flow / Whisk 生成并下载，或到 AI Studio / NotebookLM 生成音频后，素材会自动归集到这里。'}
+            : '当前项目暂无视频或图片素材。在 Flow / Whisk 生成并下载，或到 AI Studio / Gemini Notebook 生成音频后，素材会自动归集到这里。'}
         </div>
       ) : (
         <div>

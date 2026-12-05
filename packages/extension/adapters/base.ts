@@ -15,6 +15,7 @@ const DEFAULT_FALLBACK_CONTAINERS = [
   '[role="dialog"]',
   'aside'
 ];
+const MAX_COST_SCAN_LENGTH = 200_000;
 const IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
 
 /** 提取可见文本，跳过 script/style/noscript/template 且不触发 Layout Reflow */
@@ -61,6 +62,25 @@ export class BaseToolAdapter {
   hasActiveQuotaRule(): boolean {
     const { selectors, regex } = this.config.quotaRule;
     return Boolean(selectors?.length || regex);
+  }
+
+  /** 页面当前标注的单次生成消耗（生成设置面板打开时才有） */
+  scrapeGenerationCost(doc: Document = document): number | undefined {
+    const { costRegex } = this.config.quotaRule;
+    if (!costRegex || !isSafeRegexPattern(costRegex)) return undefined;
+    const regex = new RegExp(costRegex, 'gi');
+    const scopes: Array<Element | null> = [
+      doc.body,
+      ...querySelectorAllDeep('[role="dialog"], [role="menu"]', doc)
+    ];
+    let cost: number | undefined;
+    for (const scope of scopes) {
+      const text = (scope?.textContent ?? '').slice(-MAX_COST_SCAN_LENGTH).replace(/\s+/g, ' ');
+      for (const match of text.matchAll(regex)) {
+        cost = parseNumericBalance(match[1] ?? '') ?? cost;
+      }
+    }
+    return cost;
   }
 
   scrapeQuota(doc: Document = document): QuotaState {

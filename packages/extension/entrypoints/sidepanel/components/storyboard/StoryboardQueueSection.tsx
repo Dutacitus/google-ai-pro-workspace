@@ -1,5 +1,10 @@
 import { Fragment, memo, useState } from 'react';
-import { QueueTargetTool, StoryboardItem, ToolId } from '@workspace/shared';
+import {
+  QueueTargetTool,
+  StoryboardItem,
+  storyboardItemLabels,
+  ToolId
+} from '@workspace/shared';
 
 interface StoryboardQueueSectionProps {
   draft: string;
@@ -18,6 +23,9 @@ interface StoryboardQueueSectionProps {
   onResetAllStoryboard: () => void;
   onRemoveStoryboardItem: (id: string) => void;
   onClearCompletedStoryboard: () => void;
+  onToggleStoryboardKind?: (id: string) => void;
+  onUnlinkStoryboardDownload?: (id: string) => void;
+  onGrabAndSplit?: () => void;
   onDispatchTextTo: (
     toolId: ToolId,
     text: string,
@@ -43,6 +51,9 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
   onResetAllStoryboard,
   onRemoveStoryboardItem,
   onClearCompletedStoryboard,
+  onToggleStoryboardKind,
+  onUnlinkStoryboardDownload,
+  onGrabAndSplit,
   onDispatchTextTo,
   onApplyTemplateToDraft
 }: StoryboardQueueSectionProps) {
@@ -73,6 +84,17 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
   const progressPct =
     storyboardItems.length > 0 ? Math.round((doneCount / storyboardItems.length) * 100) : 0;
   const isMusicPrimary = queueTargetTool === 'flowmusic';
+  const labels = storyboardItemLabels(storyboardItems);
+  const downloadedCount = storyboardItems.filter((s) => s.downloadedFile).length;
+  const shotCount = storyboardItems.filter((s) => s.kind !== 'music').length;
+  const progressText = `${doneCount}/${storyboardItems.length}`;
+
+  const send = (toolId: ToolId, item: StoryboardItem, shiftKey: boolean) =>
+    onDispatchTextTo(toolId, item.text, {
+      markStoryboardId: item.id,
+      autoSubmit: shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+    });
+  const nextGoesToMusic = nextUndone?.kind === 'music' || isMusicPrimary;
 
   return (
     <div style={{ marginBottom: 14 }}>
@@ -88,7 +110,8 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
-            分镜派发队列 ({doneCount}/{storyboardItems.length})
+            分镜派发队列 ({progressText}
+            {downloadedCount > 0 ? ` · 已下载 ${downloadedCount}` : ''})
           </span>
           {onQueueTargetToolChange && (
             <div
@@ -124,7 +147,18 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
           >
             {showAddShot ? '取消' : '+ 手动添加'}
           </button>
-          {storyboardItems.length >= 2 && (
+          {onGrabAndSplit && (
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={onGrabAndSplit}
+              className="sp-btn sp-btn-primary sp-btn-icon"
+              title="抓取当前网页最新的 AI 回复并拆成分镜（覆盖当前队列）"
+            >
+              ⚡ 抓回复并拆分
+            </button>
+          )}
+          {shotCount >= 2 && (
             <button
               type="button"
               disabled={isWorking}
@@ -181,7 +215,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                 onClick={onClearCompletedStoryboard}
                 className="sp-btn sp-btn-ghost sp-btn-icon"
               >
-                清除已完成
+                清除已发
               </button>
             </>
           )}
@@ -189,7 +223,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
       </div>
 
       {storyboardItems.length > 0 && (
-        <div className="progress-bar" title={`完成进度：${doneCount}/${storyboardItems.length}`}>
+        <div className="progress-bar" title={`发送进度：${progressText}`}>
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
       )}
@@ -229,66 +263,25 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
 
       {nextUndone && (
         <div className="smart-banner" style={{ marginTop: 0, marginBottom: 8 }}>
-          <span>▶ 下一条 (#{nextUndoneIndex + 1})</span>
+          <span>▶ 下一条（{labels[nextUndoneIndex]}）</span>
           <div style={{ display: 'flex', gap: 5 }}>
-            {isMusicPrimary ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flowmusic', nextUndone.text, {
-                      markStoryboardId: nextUndone.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-solid"
-                >
-                  发给 Music
-                </button>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flow', nextUndone.text, {
-                      markStoryboardId: nextUndone.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-primary"
-                >
-                  Flow
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flow', nextUndone.text, {
-                      markStoryboardId: nextUndone.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-solid"
-                >
-                  发给 Flow
-                </button>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flowmusic', nextUndone.text, {
-                      markStoryboardId: nextUndone.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-primary"
-                >
-                  Music
-                </button>
-              </>
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={(e) => send(nextGoesToMusic ? 'flowmusic' : 'flow', nextUndone, e.shiftKey)}
+              className="sp-btn sp-btn-solid"
+            >
+              {nextGoesToMusic ? '发给 Music' : '发给 Flow'}
+            </button>
+            {nextUndone.kind !== 'music' && (
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={(e) => send(nextGoesToMusic ? 'flow' : 'flowmusic', nextUndone, e.shiftKey)}
+                className="sp-btn sp-btn-primary"
+              >
+                {nextGoesToMusic ? 'Flow' : 'Music'}
+              </button>
             )}
           </div>
         </div>
@@ -306,6 +299,10 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
           const isEditing = editingId === item.id;
           const nextItem =
             idx < storyboardItems.length - 1 ? storyboardItems[idx + 1] : null;
+          const label = labels[idx];
+          const isMusicItem = item.kind === 'music';
+          const bridgeTo = !isMusicItem && nextItem?.kind !== 'music' ? nextItem : null;
+          const status = item.downloadedFile ? '（已下载）' : item.done ? '（已发 · 待下载）' : '';
           return (
             <Fragment key={item.id}>
               <div
@@ -336,18 +333,30 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                   >
                     <input
                       type="checkbox"
-                      aria-label={`标记分镜 #${idx + 1} 为已完成`}
+                      aria-label={`标记${label} 为已发送`}
                       checked={item.done}
                       onChange={() => onToggleStoryboardDone(item.id)}
                     />
                     <span>
-                      分镜 #{idx + 1} {item.done ? '（已发）' : ''}
+                      {isMusicItem ? '🎵 ' : ''}
+                      {label} {status}
                     </span>
                   </label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                    {onToggleStoryboardKind && (
+                      <button
+                        type="button"
+                        aria-label={`将${label} 改为${isMusicItem ? '画面分镜' : '配乐'}`}
+                        className="sp-btn sp-btn-ghost sp-btn-icon"
+                        onClick={() => onToggleStoryboardKind(item.id)}
+                        title={isMusicItem ? '改为画面分镜' : '改为配乐（只发给 Flow Music）'}
+                      >
+                        {isMusicItem ? '🎬' : '🎵'}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      aria-label={`上移分镜 #${idx + 1}`}
+                      aria-label={`上移${label}`}
                       disabled={idx === 0}
                       className="sp-btn sp-btn-ghost sp-btn-icon"
                       onClick={() => onMoveStoryboardItem(item.id, -1)}
@@ -357,7 +366,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     </button>
                     <button
                       type="button"
-                      aria-label={`下移分镜 #${idx + 1}`}
+                      aria-label={`下移${label}`}
                       disabled={idx === storyboardItems.length - 1}
                       className="sp-btn sp-btn-ghost sp-btn-icon"
                       onClick={() => onMoveStoryboardItem(item.id, 1)}
@@ -368,7 +377,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     {!isEditing && (
                       <button
                         type="button"
-                        aria-label={`编辑分镜 #${idx + 1}`}
+                        aria-label={`编辑${label}`}
                         className="sp-btn sp-btn-ghost sp-btn-icon"
                         onClick={() => {
                           setEditingId(item.id);
@@ -380,7 +389,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     )}
                     <button
                       type="button"
-                      aria-label={`删除分镜 #${idx + 1}`}
+                      aria-label={`删除${label}`}
                       className="sp-btn sp-btn-ghost sp-btn-icon"
                       onClick={() => onRemoveStoryboardItem(item.id)}
                     >
@@ -388,6 +397,33 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     </button>
                   </div>
                 </div>
+
+                {item.downloadedFile && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      fontSize: 10,
+                      color: 'var(--text-dim)',
+                      marginBottom: 5
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      ↓ {item.downloadedFile}
+                    </span>
+                    {onUnlinkStoryboardDownload && (
+                      <button
+                        type="button"
+                        className="sp-btn sp-btn-ghost sp-btn-icon"
+                        onClick={() => onUnlinkStoryboardDownload(item.id)}
+                        title="这个文件不是本条生成的"
+                      >
+                        取消关联
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {isEditing ? (
                   <div>
@@ -448,33 +484,21 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                       {item.text}
                     </div>
                     <div style={{ display: 'flex', gap: 5 }}>
+                      {!isMusicItem && (
+                        <button
+                          type="button"
+                          disabled={isWorking}
+                          onClick={(e) => send('flow', item, e.shiftKey)}
+                          className={`sp-btn${!isMusicPrimary ? ' sp-btn-primary' : ''}`}
+                        >
+                          ↗ Flow
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isWorking}
-                        onClick={(e) =>
-                          onDispatchTextTo('flow', item.text, {
-                            markStoryboardId: item.id,
-                            autoSubmit: e.shiftKey
-                              ? !autoSubmitOnDispatch
-                              : autoSubmitOnDispatch
-                          })
-                        }
-                        className={`sp-btn${!isMusicPrimary ? ' sp-btn-primary' : ''}`}
-                      >
-                        ↗ Flow
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isWorking}
-                        onClick={(e) =>
-                          onDispatchTextTo('flowmusic', item.text, {
-                            markStoryboardId: item.id,
-                            autoSubmit: e.shiftKey
-                              ? !autoSubmitOnDispatch
-                              : autoSubmitOnDispatch
-                          })
-                        }
-                        className={`sp-btn${isMusicPrimary ? ' sp-btn-primary' : ''}`}
+                        onClick={(e) => send('flowmusic', item, e.shiftKey)}
+                        className={`sp-btn${isMusicPrimary || isMusicItem ? ' sp-btn-primary' : ''}`}
                       >
                         ↗ Flow Music
                       </button>
@@ -491,7 +515,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                 )}
               </div>
 
-              {nextItem && (
+              {bridgeTo && (
                 <div className="shot-bridge-row">
                   <span className="shot-bridge-line" />
                   <button
@@ -500,14 +524,15 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     onClick={(e) =>
                       onGenerateBridgeShot(
                         item.text,
-                        nextItem.text,
+                        bridgeTo.text,
                         e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
                       )
                     }
                     className="shot-bridge-btn"
-                    title={`让 Gemini 为第 #${idx + 1} 与 #${idx + 2} 镜之间生成 3 种可选过渡桥接镜头`}
+                    title={`让 Gemini 为${label} 与${labels[idx + 1]} 之间生成 3 种可选过渡桥接镜头`}
                   >
-                    ↕ 衔接 #{idx + 1}→#{idx + 2} · 生成过渡镜
+                    ↕ 衔接 {label.replace('分镜 ', '')}→{labels[idx + 1].replace('分镜 ', '')} ·
+                    生成过渡镜
                   </button>
                   <span className="shot-bridge-line" />
                 </div>

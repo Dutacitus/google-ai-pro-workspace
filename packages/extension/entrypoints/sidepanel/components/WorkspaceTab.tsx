@@ -1,16 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
   CreditHistoryEntry,
+  describeQuotaAge,
   QueueTargetTool,
   QuotaState,
   QuotaSyncStatus,
   RecentPromptEntry,
-  splitStoryboardPrompts,
+  splitStoryboardItems,
   StoryboardItem,
+  storyboardItemLabels,
   ToolConfig,
   ToolId,
   UsageStats
 } from '@workspace/shared';
+import { useNow } from '../hooks/useNow';
 
 interface WorkspaceTabProps {
   tools: ToolConfig[];
@@ -96,6 +99,8 @@ export function WorkspaceTab({
   const [showRecent, setShowRecent] = useState(false);
   const [showArchiveName, setShowArchiveName] = useState(false);
 
+  const now = useNow(60_000);
+
   const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
   const altLabel = isMac ? '⌥' : 'Alt+';
 
@@ -123,13 +128,31 @@ export function WorkspaceTab({
     return dispatchableTools[0] ?? null;
   }, [dispatchableTools, lastDispatchedToolId, activeToolId]);
 
-  const detectedShotsCount = useMemo(() => splitStoryboardPrompts(draft).length, [draft]);
+  const detectedParts = useMemo(() => splitStoryboardItems(draft), [draft]);
+  const detectedMusicCount = detectedParts.filter((p) => p.kind === 'music').length;
+  const detectedShotsCount = detectedParts.length - detectedMusicCount;
+  const detectedLabel = [
+    `${detectedShotsCount} 条分镜`,
+    detectedMusicCount ? `${detectedMusicCount} 条配乐` : ''
+  ]
+    .filter(Boolean)
+    .join(' + ');
   const hasDraft = Boolean(draft.trim());
 
   const nextUndoneIndex = storyboardItems.findIndex((s) => !s.done);
   const nextUndoneShot = nextUndoneIndex >= 0 ? storyboardItems[nextUndoneIndex] : null;
   const doneShots = storyboardItems.filter((s) => s.done).length;
   const totalShots = storyboardItems.length;
+  const nextIsMusic = nextUndoneShot?.kind === 'music';
+  const nextGoesToMusic = nextIsMusic || queueTargetTool === 'flowmusic';
+  const nextLabel = nextUndoneShot ? storyboardItemLabels(storyboardItems)[nextUndoneIndex] : '';
+  const sendNext = (toolId: ToolId, shiftKey: boolean) => {
+    if (!nextUndoneShot) return;
+    onDispatchTextTo(toolId, nextUndoneShot.text, {
+      markStoryboardId: nextUndoneShot.id,
+      autoSubmit: shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
+    });
+  };
 
   const hasOpenQuotaTool = tools.some(
     (t) =>
@@ -152,7 +175,7 @@ export function WorkspaceTab({
         <button
           type="button"
           onClick={() => onSwitchTool('gemini')}
-          title="第 1 步：在 Gemini / NotebookLM 构思或抓取脚本"
+          title="第 1 步：在 Gemini / Gemini Notebook 构思或抓取脚本"
           className={`pipeline-step${
             activeToolId === 'gemini' || activeToolId === 'notebooklm'
               ? ' is-active'
@@ -313,14 +336,25 @@ export function WorkspaceTab({
           const latestDelta = creditHistory.find((c) => c.toolId === tool.id);
           const shortcutHint = shortcutHints[tool.id];
 
+          // 只有数值余额才会随生成消耗而过时
+          const age =
+            q?.numericValue !== undefined ? describeQuotaAge(q.updatedAt, now) : undefined;
+          const staleText = age?.stale ? ` · ${age.label}更新` : '';
+
           let subText = '点击打开';
           let subColor = 'var(--text-dim)';
           if (isLowCredit && q) {
-            subText = `${q.text} · 低额度`;
+            subText = `${q.text} · 低额度${staleText}`;
             subColor = 'var(--amber)';
           } else if (q?.text) {
-            subText = `${q.text}${u?.todayCount ? ` · 今日${u.todayCount}` : ''}`;
-            subColor = q.status === 'ok' ? 'var(--green)' : 'var(--text-muted)';
+            subText = staleText
+              ? `${q.text}${staleText}`
+              : `${q.text}${u?.todayCount ? ` · 今日${u.todayCount}` : ''}`;
+            subColor = staleText
+              ? 'var(--text-dim)'
+              : q.status === 'ok' && !q.estimated
+              ? 'var(--green)'
+              : 'var(--text-muted)';
           } else if (u?.todayCount) {
             subText = `今日 ${u.todayCount} 次`;
             subColor = 'var(--text-muted)';
@@ -329,7 +363,13 @@ export function WorkspaceTab({
           const tooltipParts = [tool.name, isActive ? '当前页' : isOpen ? '已打开' : '未打开'];
           if (shortcutHint) tooltipParts.push(`快捷键 ${shortcutHint}`);
           if (q?.text) tooltipParts.push(q.text);
-          if (q?.updatedAt) tooltipParts.push(`更新 ${new Date(q.updatedAt).toLocaleTimeString()}`);
+          if (q?.updatedAt) {
+            const readAt = new Date(q.updatedAt).toLocaleString();
+            tooltipParts.push(`读数时间 ${readAt}${age?.label ? `（${age.label}）` : ''}`);
+          }
+          if (age?.stale || q?.estimated) {
+            tooltipParts.push('余额只有网页上露出积分时才能读到，打开该工具的账户菜单可刷新');
+          }
           if (u) tooltipParts.push(`今日 ${u.todayCount} / 本周 ${u.weekCount}`);
           if (latestDelta) {
             tooltipParts.push(
@@ -394,70 +434,28 @@ export function WorkspaceTab({
             }}
             title={nextUndoneShot.text}
           >
-            {queueTargetTool === 'flowmusic' ? '🎵' : '🎬'} #{nextUndoneIndex + 1}/{totalShots}:{' '}
+            {nextGoesToMusic ? '🎵' : '🎬'} {nextLabel}（{nextUndoneIndex + 1}/{totalShots}）:{' '}
             {nextUndoneShot.text.replace(/\s+/g, ' ')}
           </span>
           <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-            {queueTargetTool === 'flowmusic' ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flowmusic', nextUndoneShot.text, {
-                      markStoryboardId: nextUndoneShot.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-solid"
-                  title="直接将下一条分镜发往 Flow Music 并标记已完成"
-                >
-                  ▶ 发 Music
-                </button>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flow', nextUndoneShot.text, {
-                      markStoryboardId: nextUndoneShot.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-primary"
-                >
-                  Flow
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flow', nextUndoneShot.text, {
-                      markStoryboardId: nextUndoneShot.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-solid"
-                  title="直接将下一条分镜发往 Flow 并标记已完成"
-                >
-                  ▶ 发 Flow
-                </button>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={(e) =>
-                    onDispatchTextTo('flowmusic', nextUndoneShot.text, {
-                      markStoryboardId: nextUndoneShot.id,
-                      autoSubmit: e.shiftKey ? !autoSubmitOnDispatch : autoSubmitOnDispatch
-                    })
-                  }
-                  className="sp-btn sp-btn-primary"
-                >
-                  Music
-                </button>
-              </>
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={(e) => sendNext(nextGoesToMusic ? 'flowmusic' : 'flow', e.shiftKey)}
+              className="sp-btn sp-btn-solid"
+              title={`直接将下一条发往 ${nextGoesToMusic ? 'Flow Music' : 'Flow'} 并标记已发送`}
+            >
+              {nextGoesToMusic ? '▶ 发 Music' : '▶ 发 Flow'}
+            </button>
+            {!nextIsMusic && (
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={(e) => sendNext(nextGoesToMusic ? 'flow' : 'flowmusic', e.shiftKey)}
+                className="sp-btn sp-btn-primary"
+              >
+                {nextGoesToMusic ? 'Flow' : 'Music'}
+              </button>
             )}
             <button
               type="button"
@@ -645,15 +643,15 @@ export function WorkspaceTab({
           />
         )}
 
-        {detectedShotsCount >= 2 && (
+        {detectedParts.length >= 2 && (
           <div className="smart-banner">
-            <span>检测到 {detectedShotsCount} 段内容</span>
+            <span>检测到 {detectedParts.length} 段内容</span>
             <button
               type="button"
               className="sp-btn sp-btn-solid"
               onClick={onSplitAndOpenStoryboard}
             >
-              一键拆成 {detectedShotsCount} 条分镜 →
+              一键拆成 {detectedLabel} →
             </button>
           </div>
         )}

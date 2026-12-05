@@ -199,3 +199,14 @@ describe('BaseToolAdapter with the real Flow / Flow Music balance panels', () =>
     expect(flowMusic.scrapeQuota(document).status).toBe('unknown');
   });
 });
+
+describe('generation cost', () => {
+  it('reads the cost Flow shows in its settings panel', () => {
+    const flow = DEFAULT_TOOLS.find((t) => t.id === 'flow')!;
+    const adapter = new BaseToolAdapter(flow);
+    document.body.innerHTML = '<div>画幅 9:16</div>';
+    expect(adapter.scrapeGenerationCost()).toBeUndefined();
+    document.body.innerHTML = '<div role="dialog"><p>生成将消耗 24 个点数</p></div>';
+    expect(adapter.scrapeGenerationCost()).toBe(24);
+  });
+});

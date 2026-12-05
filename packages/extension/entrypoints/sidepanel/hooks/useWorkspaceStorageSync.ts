@@ -12,6 +12,7 @@ import {
   ToolId,
   UsageStats
 } from '@workspace/shared';
+import { COMPOSER_MEMORY_KEY, hydrateComposerMemory } from '../lib/composer-memory';
 import { isTabKey, TabKey } from '../types';
 import type { WorkspaceData } from './useWorkspaceData';
 import type { WorkspacePreferences } from './useWorkspacePreferences';
@@ -32,6 +33,7 @@ const HYDRATE_KEYS = [
   'storyboardByProject',
   'queueTargetByProject',
   'hiddenMediaByProject',
+  COMPOSER_MEMORY_KEY,
   'promptTemplates',
   'templateTopic',
   'templateStyle',
@@ -157,6 +159,8 @@ export function useWorkspaceStorageSync(options: WorkspaceStorageSyncOptions) {
         res.queueTargetByProject as Record<string, QueueTargetTool> | undefined
       );
       current.hydrateHiddenMedia(res.hiddenMediaByProject);
+      // 只在启动时读取：之后以本页内存为准，避免自身写入的回声打断输入
+      hydrateComposerMemory(res[COMPOSER_MEMORY_KEY]);
       current.hydrateTemplates(res as Record<string, unknown>, project);
     });
 

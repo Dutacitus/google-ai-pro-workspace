@@ -1,16 +1,15 @@
 import React from 'react';
-import { splitStoryboardPrompts, StoryboardItem, ToolId } from '@workspace/shared';
+import { splitStoryboardItems, StoryboardPart, ToolId } from '@workspace/shared';
 import { sendExtMessage } from '../lib/ext-message';
 import type { ChromeInternalUrl, TabKey } from '../types';
 
 interface WorkspaceActionsOptions {
   draft: string;
   setDraft: (value: string) => void;
-  currentProject: string;
   isWorking: boolean;
   setIsWorking: (value: boolean) => void;
   setActiveTab: (tab: TabKey) => void;
-  persistStoryboardForProject: (project: string, items: StoryboardItem[]) => void;
+  applyStoryboardParts: (parts: StoryboardPart[], mode: 'replace') => string;
   showToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -18,11 +17,10 @@ interface WorkspaceActionsOptions {
 export function useWorkspaceActions({
   draft,
   setDraft,
-  currentProject,
   isWorking,
   setIsWorking,
   setActiveTab,
-  persistStoryboardForProject,
+  applyStoryboardParts,
   showToast
 }: WorkspaceActionsOptions) {
   const openAllTools = async () => {
@@ -68,16 +66,11 @@ export function useWorkspaceActions({
       return;
     }
     setDraft(res.message);
-    const parts = splitStoryboardPrompts(res.message);
+    const parts = splitStoryboardItems(res.message);
     if (parts.length >= 2) {
-      const items: StoryboardItem[] = parts.map((text, idx) => ({
-        id: `sb-${Date.now()}-${idx}`,
-        text,
-        done: false
-      }));
-      persistStoryboardForProject(currentProject, items);
+      const message = applyStoryboardParts(parts, 'replace');
       setActiveTab('storyboard');
-      showToast(`已抓取并拆分为 ${items.length} 条分镜`);
+      showToast(`已抓取回复，${message}`);
     } else {
       showToast('已抓取回复到中转站（单段内容未拆队列）');
     }

@@ -841,7 +841,7 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
   },
   {
     id: 'tpl-notebooklm-brief',
-    name: 'NotebookLM 资料提炼（脚本观点 + 口播摘要）',
+    name: 'Gemini Notebook 资料提炼（脚本观点 + 口播摘要）',
     mediaType: 'text',
     category: 'research',
     outputLang: 'zh',

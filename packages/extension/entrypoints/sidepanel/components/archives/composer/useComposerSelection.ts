@@ -1,38 +1,63 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, type SetStateAction } from 'react';
 import { ProjectMediaEntry } from '@workspace/shared';
-import { ComposeMode, isLikelyVoiceover, syncNameListOrder, syncNameSelection } from '../media-helpers';
+import {
+  type ProjectComposerMemory,
+  type TrackChoice,
+  useProjectComposerMemory
+} from '../../../lib/composer-memory';
+import {
+  ComposeMode,
+  isLikelyVoiceover,
+  mergeNameOrder,
+  resolveTrackChoice,
+  syncNameListOrder
+} from '../media-helpers';
 
-/** 一类可排序、可勾选的画面素材；新出现的素材默认追加并选中 */
-function useOrderedSelection(entries: ProjectMediaEntry[], currentProject: string) {
-  const [orderedNames, setOrderedNames] = useState<string[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const knownRef = useRef<Set<string>>(new Set());
+type UpdateMemory = (patch: ProjectComposerMemory) => void;
 
-  useEffect(() => {
-    knownRef.current = new Set();
-    setOrderedNames([]);
-    setSelected(new Set());
-  }, [currentProject]);
+const applyAction = <T,>(action: SetStateAction<T>, current: T): T =>
+  typeof action === 'function' ? (action as (prev: T) => T)(current) : action;
 
-  useEffect(() => {
-    const names = entries.map((e) => e.filename);
-    const prevKnown = knownRef.current;
-    setOrderedNames((prev) => syncNameListOrder(prev, names));
-    setSelected((prev) => syncNameSelection(prev, names, prevKnown));
-    knownRef.current = new Set(names);
-  }, [entries]);
-
+/**
+ * 一类可排序、可勾选的画面素材。只记录用户的排序和取消勾选，当前列表由素材推导：
+ * 新素材默认追加并选中，素材暂时不在列表（移出、尚未加载完）也不丢失记录。
+ */
+function useOrderedSelection(
+  entries: ProjectMediaEntry[],
+  savedOrder: string[] | undefined,
+  savedOff: string[] | undefined,
+  save: (patch: { order?: string[]; off?: string[] }) => void
+) {
+  const names = entries.map((e) => e.filename);
+  const orderedNames = syncNameListOrder(savedOrder ?? [], names);
+  const off = new Set(savedOff);
+  const selected = new Set(orderedNames.filter((name) => !off.has(name)));
+  const selectedOrdered = orderedNames.filter((name) => selected.has(name));
   const metaMap = useMemo(
     () => new Map(entries.map((e) => [e.filename, e] as const)),
     [entries]
   );
-  const selectedOrdered = orderedNames.filter((name) => selected.has(name));
   const selectedBytes = selectedOrdered.reduce(
     (sum, name) => sum + (metaMap.get(name)?.sizeBytes ?? 0),
     0
   );
   const allSelected = orderedNames.length > 0 && selectedOrdered.length === orderedNames.length;
+
+  const setOrderedNames = (action: SetStateAction<string[]>) =>
+    save({ order: mergeNameOrder(savedOrder ?? [], applyAction(action, orderedNames)) });
+
+  const setSelected = (action: SetStateAction<Set<string>>) => {
+    const next = applyAction(action, selected);
+    const absentOff = (savedOff ?? []).filter((name) => !metaMap.has(name));
+    save({ off: [...absentOff, ...orderedNames.filter((name) => !next.has(name))] });
+  };
+
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(orderedNames));
+  /** 清除指定素材的取消勾选记录（它们可能还不在当前列表里） */
+  const reselect = (restored: string[]) => {
+    const back = new Set(restored);
+    save({ off: (savedOff ?? []).filter((name) => !back.has(name)) });
+  };
 
   return {
     orderedNames,
@@ -43,50 +68,35 @@ function useOrderedSelection(entries: ProjectMediaEntry[], currentProject: strin
     selectedOrdered,
     selectedBytes,
     allSelected,
-    toggleAll
+    toggleAll,
+    reselect
   };
 }
 
 export type OrderedSelection = ReturnType<typeof useOrderedSelection>;
 
-/** 旁白与配乐轨道：按文件名智能分配，并优先选中新出现的配乐 */
-function useAudioTracks(audios: ProjectMediaEntry[], currentProject: string) {
-  const [selectedVoiceover, setSelectedVoiceover] = useState('');
-  const [selectedAudio, setSelectedAudio] = useState('');
-  const knownRef = useRef<Set<string>>(new Set());
+const choiceNow = (name: string): TrackChoice => ({ name, at: Math.floor(Date.now() / 1000) });
 
-  useEffect(() => {
-    knownRef.current = new Set();
-    setSelectedVoiceover('');
-    setSelectedAudio('');
-  }, [currentProject]);
+/** 旁白与配乐轨道：按文件名智能分配，配乐默认取最近下载的一首 */
+function useAudioTracks(
+  audios: ProjectMediaEntry[],
+  memory: ProjectComposerMemory,
+  update: UpdateMemory
+) {
+  const voiceovers = audios.filter((a) => isLikelyVoiceover(a.filename));
+  const bgms = audios
+    .filter((a) => !isLikelyVoiceover(a.filename))
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.filename.localeCompare(b.filename));
 
-  useEffect(() => {
-    const audioNames = new Set(audios.map((a) => a.filename));
-    const prevKnown = knownRef.current;
-
-    setSelectedVoiceover((prev) => {
-      if (prev && audioNames.has(prev)) return prev;
-      return audios.find((a) => isLikelyVoiceover(a.filename))?.filename ?? '';
-    });
-
-    setSelectedAudio((prev) => {
-      if (prev && audioNames.has(prev)) return prev;
-      const bgms = audios.filter((a) => !isLikelyVoiceover(a.filename));
-      const fresh = bgms.find((a) => !prevKnown.has(a.filename));
-      return (fresh ?? bgms[0])?.filename ?? '';
-    });
-
-    knownRef.current = audioNames;
-  }, [audios]);
-
+  const selectedVoiceover = resolveTrackChoice(audios, voiceovers[0], memory.voiceover, false);
+  const selectedAudio = resolveTrackChoice(audios, bgms[0], memory.bgm, true);
   const durationOf = (name: string) => audios.find((a) => a.filename === name)?.durationSec;
 
   return {
     selectedVoiceover,
-    setSelectedVoiceover,
+    setSelectedVoiceover: (name: string) => update({ voiceover: choiceNow(name) }),
     selectedAudio,
-    setSelectedAudio,
+    setSelectedAudio: (name: string) => update({ bgm: choiceNow(name) }),
     selectedVoiceoverDur: durationOf(selectedVoiceover),
     selectedBgmDur: durationOf(selectedAudio)
   };
@@ -107,9 +117,14 @@ export function useComposerSelection(media: ProjectMediaEntry[], currentProject:
     [media]
   );
 
-  const videos = useOrderedSelection(rawVideos, currentProject);
-  const slides = useOrderedSelection(images, currentProject);
-  const tracks = useAudioTracks(audios, currentProject);
+  const [memory, update] = useProjectComposerMemory(currentProject);
+  const videos = useOrderedSelection(rawVideos, memory.videoOrder, memory.videoOff, (p) =>
+    update({ ...(p.order && { videoOrder: p.order }), ...(p.off && { videoOff: p.off }) })
+  );
+  const slides = useOrderedSelection(images, memory.imageOrder, memory.imageOff, (p) =>
+    update({ ...(p.order && { imageOrder: p.order }), ...(p.off && { imageOff: p.off }) })
+  );
+  const tracks = useAudioTracks(audios, memory, update);
 
   const [composeMode, setComposeMode] = useState<ComposeMode>('video');
   useEffect(() => {
@@ -120,5 +135,16 @@ export function useComposerSelection(media: ProjectMediaEntry[], currentProject:
     }
   }, [rawVideos.length, images.length]);
 
-  return { videos, slides, tracks, images, audios, outputs, composeMode, setComposeMode };
+  return {
+    videos,
+    slides,
+    tracks,
+    images,
+    audios,
+    outputs,
+    composeMode,
+    setComposeMode,
+    subtitleText: memory.subtitleText ?? '',
+    setSubtitleText: (subtitleText: string) => update({ subtitleText })
+  };
 }

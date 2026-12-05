@@ -215,4 +215,57 @@ describe('prompt-dispatcher', () => {
     );
     expect(okRes).toEqual({ ok: true, message: '已填入 Flow' });
   });
+
+  it('returns to the page remembered for the project and explains a bare Flow home', async () => {
+    const page = 'https://flow.google.com/project/remembered';
+    const store: Record<string, unknown> = { currentProject: '短片' };
+    const homeTab = { id: 31, windowId: 1, url: 'https://flow.google.com/', status: 'complete' };
+    let current = { ...homeTab };
+    const update = vi.fn(async (_id: number, info: { url?: string }) => {
+      if (info.url) current = { ...current, url: info.url };
+      return current;
+    });
+    const sendMessage = vi.fn(async (_id: number, msg: { type: string }) =>
+      msg.type === 'FILL_PROMPT'
+        ? { ok: true, message: '已填入' }
+        : { ok: true, data: { contentScriptAlive: true, bestInputSummary: 'search', diagnosis: 'ok' } }
+    );
+    vi.stubGlobal('chrome', {
+      runtime: { lastError: undefined },
+      storage: {
+        local: {
+          get: vi.fn(async () => ({ ...store })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(store, items);
+          })
+        }
+      },
+      windows: { update: vi.fn().mockResolvedValue({}) },
+      tabs: {
+        query: vi.fn(async () => [current]),
+        update,
+        create: vi.fn(),
+        get: vi.fn((_id: number, cb?: (tab: unknown) => void) => {
+          cb?.(current);
+          return Promise.resolve(current);
+        }),
+        sendMessage,
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+        onRemoved: { addListener: vi.fn(), removeListener: vi.fn() }
+      },
+      scripting: { executeScript: vi.fn() }
+    });
+    const getTools = async () => createSampleTools();
+    const run = (task: () => Promise<void>) => task();
+
+    const bare = await dispatchPromptToTool('flow', 'shot', false, getTools, run);
+    expect(bare.code).toBe('NO_INPUT_ON_PAGE');
+    expect(bare.message).toContain('下次会直接打开');
+    expect(sendMessage.mock.calls.some(([, m]) => m.type === 'FILL_PROMPT')).toBe(false);
+
+    store.toolPagesByProject = { 短片: { flow: page } };
+    const recalled = await dispatchPromptToTool('flow', 'shot', false, getTools, run);
+    expect(recalled).toEqual({ ok: true, message: '已填入' });
+    expect(update).toHaveBeenLastCalledWith(31, { active: true, url: page });
+  });
 });

@@ -81,7 +81,7 @@ export async function startContentScript(): Promise<(() => void) | undefined> {
     bridge,
     binding,
     rebind: () => rebind(false),
-    onSubmitted: usage.scheduleIncrement
+    onSubmitted: usage.noteSubmitted
   });
 
   chrome.storage.onChanged.addListener(onStorageChange);

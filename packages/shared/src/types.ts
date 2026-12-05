@@ -18,6 +18,8 @@ export interface QuotaRule {
   fallbackContainerSelectors?: string[];
   /** 从匹配文本中提取额度的正则表达式 */
   regex?: string;
+  /** 匹配页面上「本次生成将消耗 N」的正则（第一个捕获组是点数），用于提交后估算余额 */
+  costRegex?: string;
   /** 展示模板，如 "剩余: $1 积分" */
   format?: string;
   /** 未命中时的默认文案 */
@@ -53,6 +55,8 @@ export interface QuotaState {
   updatedAt: number;
   status: 'ok' | 'unknown' | 'error';
   numericValue?: number;
+  /** 余额由上次读数减去生成消耗推算而来，updatedAt 仍是最后一次真实读数的时间 */
+  estimated?: boolean;
 }
 
 export type QuotaSyncState = 'synced' | 'unbound' | 'unidentified' | 'failed';
@@ -147,7 +151,15 @@ export interface PromptTemplate {
 export interface StoryboardItem {
   id: string;
   text: string;
+  /** 已发送到生成工具（或手动勾选） */
   done: boolean;
+  /** 配乐提示词，只发往 Flow Music，不参与分镜衔接 */
+  kind?: 'music';
+  sentAt?: number;
+  sentTool?: ToolId;
+  /** 生成结果下载归集后关联上的素材文件名 */
+  downloadedFile?: string;
+  downloadedAt?: number;
 }
 
 export interface ArchiveFileEntry {
@@ -189,6 +201,22 @@ export interface ColabHandoffResult {
   localMediaCount?: number;
   /** 笔记本是否带上了本次提交的工作台合成设置；旧版原生宿主不返回 */
   planApplied?: boolean;
+  /** 云盘已分配文件 ID 时的笔记本直达链接 */
+  notebookUrl?: string;
+  /** 导出时项目里已有的 Colab 成片 */
+  outputs?: ColabOutput[];
+}
+
+export interface ColabOutput {
+  filename: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+export interface ColabStatusResult {
+  driveReady: boolean;
+  notebookUrl?: string;
+  outputs: ColabOutput[];
 }
 
 /** 工作台当前的合成设置，随笔记本一起交给 Colab；项目里还没有视频时不传 */
@@ -303,6 +331,8 @@ export interface ComposeImageVideoPayload {
 }
 
 export interface MediaSyncEvent {
+  /** 本次归集关联到的分镜，如「分镜 #2」 */
+  linkedItem?: string;
   ok: boolean;
   project: string;
   filename: string;
@@ -385,13 +415,14 @@ export type ExtensionMessage =
   | { type: 'OPEN_ALL_TOOLS' }
   | { type: 'UPDATE_QUOTA'; payload: { toolId: ToolId; state: QuotaState } }
   | { type: 'INCREMENT_USAGE'; payload: { toolId: ToolId } }
+  | { type: 'CONSUME_QUOTA'; payload: { toolId: ToolId; cost: number } }
   | { type: 'REFRESH_QUOTA'; payload: { toolId: ToolId } }
   | { type: 'REFRESH_ALL_QUOTAS' }
   | {
       type: 'OPEN_CHROME_URL';
       payload: { url: 'chrome://extensions/shortcuts' | 'chrome://downloads' | 'chrome://extensions' };
     }
-  | { type: 'OPEN_TOOL_URL'; payload: { url: string; toolId?: ToolId } }
+  | { type: 'OPEN_TOOL_URL'; payload: { url: string; toolId?: ToolId; reload?: boolean } }
   | { type: 'SCRAPE_QUOTA_NOW' }
   | { type: 'GRAB_LATEST_RESPONSE' }
   | { type: 'GRAB_PAGE_SELECTION' }
@@ -424,4 +455,6 @@ export type ExtensionMessage =
       payload: { sourcePath: string; project: string; moveFile?: boolean };
     }
   | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: ExportColabNotebookPayload }
-  | { type: 'NATIVE_BACKFILL_DRIVE'; payload?: { project?: string } };
+  | { type: 'NATIVE_BACKFILL_DRIVE'; payload?: { project?: string } }
+  | { type: 'NATIVE_SAVE_COLAB_PLAN'; payload: { project: string; plan: ColabComposePlan } }
+  | { type: 'NATIVE_GET_COLAB_STATUS'; payload: { project: string } };

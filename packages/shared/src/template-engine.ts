@@ -116,10 +116,46 @@ export function splitStoryboardPrompts(input: string): string[] {
   return splitSingleStoryboardSection(trimmed);
 }
 
+export interface StoryboardPart {
+  text: string;
+  kind?: 'music';
+}
+
 const QUEUE_MUSIC_SCORE_RE =
   /\b(?:bpm|tempo|rhodes|synthwave|chillhop|lo-fi|guzheng|dizi|cello|brass|hi-hats?|slap bass|reverb|outro|intro|chorus|soundtrack|instrumental|chord progression|studio mix|arpeggiated)\b|(?:bpm|配乐|编曲|混响|节奏型|前奏|尾奏|副歌|钢琴|古筝|竹笛|弦乐)/gi;
 const QUEUE_VIDEO_SCORE_RE =
   /\b(?:shot|camera|dolly|tracking|close-up|medium shot|wide shot|35mm|50mm|85mm|depth of field|anamorphic|film grain|lighting|rim light|framing)\b|(?:运镜|景别|推镜|拉镜|特写|全景|景深|光影|分镜)/gi;
+
+const MUSIC_HEADING_RE = /^[#*\s【[]{0,6}(?:flow\s*music|配乐提示|背景音乐|music prompt|bgm)/i;
+const SECTION_SEPARATOR_RE = /^\s*---+\s*$/m;
+
+function looksLikeMusicPrompt(text: string, afterSeparator: boolean): boolean {
+  if (MUSIC_HEADING_RE.test(text)) return true;
+  const music = text.match(QUEUE_MUSIC_SCORE_RE)?.length ?? 0;
+  const video = text.match(QUEUE_VIDEO_SCORE_RE)?.length ?? 0;
+  // 分隔线之后的段落按约定就是配乐，门槛低一些；正文里偶尔提到乐器的分镜不能误判
+  return afterSeparator ? music > video : music >= 3 && video === 0;
+}
+
+/** 拆分草稿并标出其中的配乐提示词（通常是 --- 之后的段落），避免它被当成分镜发给 Flow */
+export function splitStoryboardItems(input: string): StoryboardPart[] {
+  return input
+    .trim()
+    .split(SECTION_SEPARATOR_RE)
+    .flatMap((section, sectionIndex) =>
+      splitSingleStoryboardSection(section).map((text): StoryboardPart =>
+        looksLikeMusicPrompt(text, sectionIndex > 0) ? { text, kind: 'music' } : { text }
+      )
+    );
+}
+
+/** 按分镜条目推断队列主派发工具：只要有画面分镜就以它们为准 */
+export function inferQueueTargetForParts(parts: StoryboardPart[]): QueueTargetTool {
+  const shots = parts.filter((p) => p.kind !== 'music');
+  return shots.length === 0 && parts.length > 0
+    ? 'flowmusic'
+    : inferQueueTargetTool(shots.map((p) => p.text));
+}
 
 /** 根据拆分队列的语义内容推断主派发工具（纯音乐编曲队列优先推荐 flowmusic，视频分镜队列推荐 flow） */
 export function inferQueueTargetTool(items: string[]): QueueTargetTool {
@@ -435,7 +471,10 @@ export function buildContinuityPolishPrompt(
   items: StoryboardItem[],
   styleOrBrief?: string | Partial<TemplateBrief>
 ): string {
-  const validItems = items.map((item) => item.text.trim()).filter(Boolean);
+  const validItems = items
+    .filter((item) => item.kind !== 'music')
+    .map((item) => item.text.trim())
+    .filter(Boolean);
   const numbered = validItems.map((text, idx) => `${idx + 1}. ${text}`).join('\n\n');
   const { styleLine, constraintsBlock } = normalizeContinuityBrief(styleOrBrief);
 

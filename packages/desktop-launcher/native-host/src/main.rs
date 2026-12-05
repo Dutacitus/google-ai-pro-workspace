@@ -11,7 +11,7 @@ use archive::{
     handle_archive_text, handle_backfill_drive, handle_delete_archive, handle_get_storage_status, handle_list_archives, handle_open_archive_dir,
     handle_read_archive, handle_set_storage_settings,
 };
-use colab::handle_export_colab_notebook;
+use colab::{handle_export_colab_notebook, handle_get_colab_status, handle_save_colab_plan};
 use compose::{
     handle_compose_image_video_with_progress, handle_compose_project_video_with_progress,
     handle_process_audio, CancelCheck, ProgressCallback,
@@ -22,11 +22,12 @@ use media::{
     scan_recent_downloads_in,
 };
 use protocol::{
-    read_message_from, write_message_to, ArchivePayload, ComposeImageVideoPayload,
-    ComposeVideoPayload, DeleteArchivePayload, ExportColabPayload, ListArchivesPayload,
-    ListProjectMediaPayload, NativeRequest, NativeResponse, OpenArchiveDirPayload,
-    ProcessAudioPayload, ReadArchivePayload, ReadMediaChunkPayload, ScanRecentDownloadsPayload,
-    SetStorageSettingsPayload, SyncMediaFilePayload, SyncSnapshotPayload,
+    read_message_from, write_message_to, ArchivePayload, ColabStatusPayload,
+    ComposeImageVideoPayload, ComposeVideoPayload, DeleteArchivePayload, ExportColabPayload,
+    ListArchivesPayload, ListProjectMediaPayload, NativeRequest, NativeResponse,
+    OpenArchiveDirPayload, ProcessAudioPayload, ReadArchivePayload, ReadMediaChunkPayload,
+    SaveColabPlanPayload, ScanRecentDownloadsPayload, SetStorageSettingsPayload,
+    SyncMediaFilePayload, SyncSnapshotPayload,
 };
 use quota::{detect_profile_id_from_parent, handle_sync_quota_snapshot};
 use std::io;
@@ -226,6 +227,7 @@ fn dispatch_request(
             .unwrap_or_else(|| Ok(ExportColabPayload::default()))
         {
             Ok(p) => handle_export_colab_notebook(
+                app_data_root,
                 archive_root,
                 drive_state(app_data_root, archive_root),
                 &local_workspace_roots(),
@@ -233,6 +235,28 @@ fn dispatch_request(
             ),
             Err(e) => NativeResponse::err(format!("Colab 导出参数无效: {}", e)),
         },
+        "SAVE_COLAB_PLAN" => match req.payload.map(serde_json::from_value::<SaveColabPlanPayload>) {
+            Some(Ok(p)) => handle_save_colab_plan(
+                archive_root,
+                drive_state(app_data_root, archive_root),
+                &local_workspace_roots(),
+                p,
+            ),
+            Some(Err(e)) => NativeResponse::err(format!("Colab 计划参数无效: {}", e)),
+            None => NativeResponse::err("缺少 Colab 计划"),
+        },
+        "GET_COLAB_STATUS" => {
+            let p = req
+                .payload
+                .and_then(|v| serde_json::from_value::<ColabStatusPayload>(v).ok())
+                .unwrap_or_default();
+            handle_get_colab_status(
+                app_data_root,
+                archive_root,
+                drive_state(app_data_root, archive_root),
+                p,
+            )
+        }
         "BACKFILL_DRIVE" => {
             let p = req
                 .payload

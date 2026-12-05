@@ -1,3 +1,4 @@
+import { ToolId } from '@workspace/shared';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { ArchivesPane } from './components/panes/ArchivesPane';
@@ -20,6 +21,7 @@ import { useWorkspaceData } from './hooks/useWorkspaceData';
 import { useWorkspacePreferences } from './hooks/useWorkspacePreferences';
 import { useWorkspaceStorageSync } from './hooks/useWorkspaceStorageSync';
 import { sendExtMessage, switchTool } from './lib/ext-message';
+import { flowAspectReminder } from './lib/flow-aspect';
 import type { TabKey } from './types';
 
 const TAB_SUSPENSE_FALLBACK = (
@@ -53,7 +55,8 @@ export default function App() {
   const isWorkingRef = useRef(isWorking);
   isWorkingRef.current = isWorking;
   // 以下回调来自后续创建的 hook，用 ref 打破初始化顺序依赖
-  const markStoryboardDoneRef = useRef<(id: string) => void>(() => {});
+  const markStoryboardDoneRef = useRef<(id: string, toolId: ToolId) => void>(() => {});
+  const flowReminderRef = useRef<() => string>(() => '');
   const diagnoseActiveTabRef = useRef<() => Promise<void>>(async () => {});
   const refreshProjectMediaRef = useRef<(project: string) => Promise<unknown>>(async () => {});
 
@@ -85,7 +88,8 @@ export default function App() {
       setActiveTab('settings');
       void diagnoseActiveTabRef.current();
     },
-    onStoryboardDispatched: (id) => markStoryboardDoneRef.current(id)
+    onStoryboardDispatched: (id, toolId) => markStoryboardDoneRef.current(id, toolId),
+    describeFollowUp: (toolId) => (toolId === 'flow' ? flowReminderRef.current() : undefined)
   });
 
   const archiveHook = useArchives({
@@ -119,6 +123,7 @@ export default function App() {
     dispatchTextTo,
     showToast
   });
+  flowReminderRef.current = () => flowAspectReminder(templateHook.templateBriefRef.current);
 
   const storyboardHook = useStoryboard({
     currentProjectRef: projectRef,
@@ -184,11 +189,10 @@ export default function App() {
   const actions = useWorkspaceActions({
     draft,
     setDraft,
-    currentProject,
     isWorking,
     setIsWorking,
     setActiveTab,
-    persistStoryboardForProject: storyboardHook.persistStoryboardForProject,
+    applyStoryboardParts: storyboardHook.applyStoryboardParts,
     showToast
   });
 
@@ -298,6 +302,7 @@ export default function App() {
             templateHook={templateHook}
             storyboardHook={storyboardHook}
             dispatchTextTo={dispatchTextTo}
+            onGrabAndSplit={actions.grabAndSplit}
             showToast={showToast}
           />
         )}

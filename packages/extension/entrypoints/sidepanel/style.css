@@ -472,12 +472,18 @@ select:focus-visible {
   color: var(--text-dim);
 }
 
+/* 固定在面板底部：列表滚到哪里都能看到 */
 .toast-bar {
+  position: fixed;
+  left: 11px;
+  right: 11px;
+  bottom: 10px;
+  z-index: 100;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
   padding: 6px 9px;
   border-radius: 7px;
   background: var(--surface);
@@ -485,6 +491,11 @@ select:focus-visible {
   font-size: 11px;
   color: var(--accent);
   line-height: 1.35;
+}
+
+.toast-bar > span {
+  flex: 1;
+  min-width: 0;
 }
 
 .toast-bar.is-error {

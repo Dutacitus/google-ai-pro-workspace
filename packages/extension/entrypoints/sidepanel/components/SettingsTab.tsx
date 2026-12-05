@@ -261,7 +261,7 @@ export function SettingsTab({
           </div>
         </div>
         <div style={{ color: 'var(--text-dim)', lineHeight: 1.5, fontSize: 11 }}>
-          {shortcutPrefix}+1 Gemini · {shortcutPrefix}+2 NotebookLM · {shortcutPrefix}+3 Flow ·{' '}
+          {shortcutPrefix}+1 Gemini · {shortcutPrefix}+2 Gemini Notebook · {shortcutPrefix}+3 Flow ·{' '}
           {shortcutPrefix}+4 Flow Music；面板内支持 {isMac ? '⌘K' : 'Ctrl+K'} 搜模板、
           {isMac ? '⌘↵' : 'Ctrl+Enter'} 派发草稿。
         </div>

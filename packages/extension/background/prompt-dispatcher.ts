@@ -1,15 +1,21 @@
 import {
   ActionResult,
   classifyNonCreationPageHint,
+  isToolHomeUrl,
   matchToolByUrl,
   NativeActionResult,
   PageCompatibilityReport,
   pushRecentPrompt,
   RecentPromptEntry,
   ToolConfig,
-  ToolId
+  ToolId,
+  toolWorkspaceUrl
 } from '@workspace/shared';
 import { pickBestToolTab } from '../adapters/tab-picker';
+import { forgetToolPage, recallToolPage, rememberToolPage } from './tool-pages';
+
+/** 首页可能立即跳进上次的项目，判定“停在首页”前稍等片刻 */
+const HOME_SETTLE_MS = 600;
 
 export async function findExistingToolTab(target: ToolConfig): Promise<chrome.tabs.Tab | undefined> {
   const [currentTabs, allTabs] = await Promise.all([
@@ -19,17 +25,45 @@ export async function findExistingToolTab(target: ToolConfig): Promise<chrome.ta
   return pickBestToolTab(target, currentTabs, allTabs);
 }
 
-export async function openOrFocusToolWithInfo(
-  target: ToolConfig
-): Promise<{ tab: chrome.tabs.Tab; created: boolean }> {
-  const existing = await findExistingToolTab(target);
-  if (existing?.id) {
-    if (existing.windowId !== undefined) {
-      await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
-    }
-    const tab = (await chrome.tabs.update(existing.id, { active: true })) ?? existing;
-    return { tab, created: false };
+interface OpenedTool {
+  tab: chrome.tabs.Tab;
+  /** 新开或重新导航的页面，需要更长的就绪等待 */
+  created: boolean;
+  /** 本次按项目记忆打开的地址 */
+  recalled?: string;
+}
+
+async function focusTab(existing: chrome.tabs.Tab, url?: string): Promise<chrome.tabs.Tab> {
+  if (existing.windowId !== undefined) {
+    await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
   }
+  return (await chrome.tabs.update(existing.id!, { active: true, ...(url ? { url } : {}) })) ?? existing;
+}
+
+/**
+ * 当前项目记得具体创作页时优先回到那里（用户眼前正看着另一个创作页时除外），
+ * 复用停在首页的标签页，没有才新开。
+ */
+async function openRecalledPage(target: ToolConfig, page: string): Promise<OpenedTool> {
+  const [currentTabs, allTabs] = await Promise.all([
+    chrome.tabs.query({ currentWindow: true }),
+    chrome.tabs.query({})
+  ]);
+  const open =
+    allTabs.find((t) => toolWorkspaceUrl(target.id, t.url) === page) ??
+    currentTabs.find((t) => t.active && toolWorkspaceUrl(target.id, t.url));
+  if (open?.id) return { tab: await focusTab(open), created: false };
+  const home = allTabs.find((t) => t.id !== undefined && isToolHomeUrl(target.id, t.url));
+  if (home) return { tab: await focusTab(home, page), created: true, recalled: page };
+  const tab = await chrome.tabs.create({ url: page, active: true });
+  return { tab, created: true, recalled: page };
+}
+
+export async function openOrFocusToolWithInfo(target: ToolConfig): Promise<OpenedTool> {
+  const page = await recallToolPage(target.id).catch(() => undefined);
+  if (page) return openRecalledPage(target, page);
+  const existing = await findExistingToolTab(target);
+  if (existing?.id) return { tab: await focusTab(existing), created: false };
   const tab = await chrome.tabs.create({ url: target.defaultUrl, active: true });
   return { tab, created: true };
 }
@@ -178,34 +212,51 @@ export async function dispatchPromptToTool(
       });
     });
   }
-  const { tab, created } = await openOrFocusToolWithInfo(target);
+  const { tab, created, recalled } = await openOrFocusToolWithInfo(target);
   if (!tab.id) {
     return { ok: false, code: 'TAB_NOT_READY', message: '无法打开目标标签页' };
   }
   await waitForTabComplete(tab.id);
-  const latestTab = await chrome.tabs.get(tab.id).catch(() => tab);
+  let latestTab = await chrome.tabs.get(tab.id).catch(() => tab);
+  if (isToolHomeUrl(target.id, latestTab.url)) {
+    await new Promise((resolve) => setTimeout(resolve, HOME_SETTLE_MS));
+    latestTab = await chrome.tabs.get(tab.id).catch(() => latestTab);
+  }
   const tabUrl = latestTab.url || tab.url || '';
+  const onHome = isToolHomeUrl(target.id, tabUrl);
+  // 记住的页面已经打不开（被删除后跳回首页）
+  if (recalled && onHome) await forgetToolPage(target.id);
 
   const loginHint = classifyNonCreationPageHint(target.id, tabUrl);
   if (tabUrl.startsWith('https://accounts.google.com') && loginHint) {
     return { ok: false, code: 'LOGIN_REQUIRED', message: loginHint };
   }
 
-  if (!created) {
+  if (!created || onHome) {
     const preflight = await sendTabMessageWithHeal<NativeActionResult<PageCompatibilityReport>>(
       tab.id,
       { type: 'INSPECT_PAGE_COMPAT' },
       2,
       200
     );
-    if (preflight?.ok && preflight.data?.contentScriptAlive && !preflight.data.bestInputSummary) {
-      if (preflight.data.diagnosis.includes('尚未完成登录')) {
-        return { ok: false, code: 'LOGIN_REQUIRED', message: preflight.data.diagnosis };
-      }
-      const pageHint = classifyNonCreationPageHint(target.id, preflight.data.url || tabUrl);
-      if (pageHint) {
+    const alive = Boolean(preflight?.ok && preflight.data?.contentScriptAlive);
+    if (alive && preflight!.data!.diagnosis.includes('尚未完成登录')) {
+      return { ok: false, code: 'LOGIN_REQUIRED', message: preflight!.data!.diagnosis };
+    }
+    if (alive && !preflight!.data!.bestInputSummary) {
+      const pageHint = classifyNonCreationPageHint(target.id, preflight!.data!.url || tabUrl);
+      if (pageHint && !onHome) {
         return { ok: false, code: 'NO_INPUT_ON_PAGE', message: pageHint };
       }
+    }
+    // 项目列表首页没有提示词框（搜索框不算），不必等到填充超时
+    const homeHint = onHome ? classifyNonCreationPageHint(target.id, tabUrl) : null;
+    if (homeHint) {
+      return {
+        ok: false,
+        code: 'NO_INPUT_ON_PAGE',
+        message: `${homeHint}。派发成功一次后，本项目下次会直接打开那个页面`
+      };
     }
   }
 
@@ -234,5 +285,7 @@ export async function dispatchPromptToTool(
       message: hint && !result.message.includes('Flow 当前') ? hint : result.message
     };
   }
+  const filledTab = await chrome.tabs.get(tab.id).catch(() => latestTab);
+  await enqueueStorageOp(() => rememberToolPage(target.id, filledTab.url || tabUrl));
   return result;
 }

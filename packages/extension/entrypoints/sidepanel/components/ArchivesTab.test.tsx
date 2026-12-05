@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TOOLS } from '@workspace/shared';
+import { resetComposerMemory } from '../lib/composer-memory';
 import { ArchivesTab } from './ArchivesTab';
 
 afterEach(() => {
@@ -91,6 +92,8 @@ function createDefaultProps(
     ...overrides
   };
 }
+
+beforeEach(() => resetComposerMemory());
 
 describe('ArchivesTab UI flows', () => {
   it('renders live FFmpeg progress and cancels compose on click', () => {
@@ -436,20 +439,94 @@ describe('ArchivesTab Colab handoff plan', () => {
     );
   });
 
-  it('sends an empty selection when every video was removed from the list', () => {
+  it('holds the export and offers a way out when nothing is selected', () => {
     const onOpenColabComposer = vi.fn();
+    const onRestoreHiddenMedia = vi.fn();
     render(
       <ArchivesTab
         {...createDefaultProps({
           media: [entry('bgm-1.mp3', 'audio')],
           hiddenMedia: [entry('a.mp4', 'video')],
+          onOpenColabComposer,
+          onRestoreHiddenMedia
+        })}
+      />
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    clickColab();
+    expect(onOpenColabComposer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '恢复移出的视频 (1)' }));
+    expect(onRestoreHiddenMedia).toHaveBeenCalledWith('默认项目');
+  });
+
+  it('selects everything from the empty-selection hint and then exports', () => {
+    const onOpenColabComposer = vi.fn();
+    render(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [entry('a.mp4', 'video'), entry('b.mp4', 'video')],
+          onOpenColabComposer
+        })}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '全不选' }));
+    clickColab();
+    fireEvent.click(screen.getByRole('button', { name: '全部勾选 (2)' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    clickColab();
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ videoFilenames: ['a.mp4', 'b.mp4'] })
+    );
+  });
+
+  it('keeps the selection, order and tracks after the tab is left and reopened', () => {
+    const onOpenColabComposer = vi.fn();
+    const props = createDefaultProps({
+      media: [entry('a.mp4', 'video'), entry('b.mp4', 'video'), entry('bgm-1.mp3', 'audio')],
+      onOpenColabComposer
+    });
+    const first = render(<ArchivesTab {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '上移素材 b.mp4' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /a\.mp4/ }));
+    fireEvent.change(screen.getByDisplayValue(/bgm-1\.mp3/), { target: { value: '' } });
+    first.unmount();
+
+    render(<ArchivesTab {...props} />);
+    clickColab();
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ videoFilenames: ['b.mp4'], audioFilename: undefined })
+    );
+  });
+
+  it('defaults to the most recently downloaded music, even after an earlier choice', () => {
+    const onOpenColabComposer = vi.fn();
+    const older = { ...entry('bgm-a.mp3', 'audio'), updatedAt: 1000 };
+    const newer = { ...entry('bgm-b.mp3', 'audio'), updatedAt: 2000 };
+    const videos = [entry('a.mp4', 'video')];
+    const view = render(
+      <ArchivesTab {...createDefaultProps({ media: [...videos, older, newer], onOpenColabComposer })} />
+    );
+    clickColab();
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ audioFilename: 'bgm-b.mp3' })
+    );
+
+    fireEvent.change(screen.getByDisplayValue(/bgm-b\.mp3/), { target: { value: 'bgm-a.mp3' } });
+    const downloadedLater = {
+      ...entry('bgm-c.mp3', 'audio'),
+      updatedAt: Math.floor(Date.now() / 1000) + 60
+    };
+    view.rerender(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [...videos, older, newer, downloadedLater],
           onOpenColabComposer
         })}
       />
     );
     clickColab();
     expect(onOpenColabComposer).toHaveBeenLastCalledWith(
-      expect.objectContaining({ videoFilenames: [] })
+      expect.objectContaining({ audioFilename: 'bgm-c.mp3' })
     );
   });
 

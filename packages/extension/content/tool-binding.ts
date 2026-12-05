@@ -6,6 +6,10 @@ import { getFallbackConfig, loadToolsAndMatch } from './page-context';
 const QUOTA_MUTATION_DEBOUNCE_MS = 600;
 /** 播放器计时等持续变动会不断推迟防抖，超过该时长必须采集一次 */
 const QUOTA_MUTATION_MAX_WAIT_MS = 1500;
+/** 余额没变也要定期重报，让工作台知道读数仍然新鲜 */
+const QUOTA_REFRESH_REPORT_MS = 60_000;
+/** 点击与回车等多个事件会指向同一次生成 */
+const GENERATION_DEDUPE_MS = 3000;
 
 /** 当前页面匹配到的工具、适配器，以及额度的采集与上报 */
 export function createToolBinding(lifecycle: ContentLifecycle, bridge: ExtensionBridge) {
@@ -13,6 +17,9 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
   let matched: ToolConfig | undefined;
   let adapter: BaseToolAdapter | null = null;
   let lastReportedKey = '';
+  let lastReportedAt = 0;
+  let lastCost: number | undefined;
+  let lastGenerationAt = 0;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSince: number | undefined;
   let observer: MutationObserver | undefined;
@@ -22,11 +29,27 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
     if (lifecycle.isDead() || !matched || !adapter) return null;
     const state = adapter.scrapeQuota();
     const key = `${state.status}:${state.text}`;
-    if (force || key !== lastReportedKey) {
+    const stillFresh =
+      state.status === 'ok' && Date.now() - lastReportedAt >= QUOTA_REFRESH_REPORT_MS;
+    if (force || key !== lastReportedKey || stillFresh) {
       lastReportedKey = key;
+      lastReportedAt = Date.now();
       bridge.send({ type: 'UPDATE_QUOTA', payload: { toolId: matched.id, state } });
     }
     return state;
+  };
+
+  const rememberCost = () => {
+    lastCost = adapter?.scrapeGenerationCost() ?? lastCost;
+  };
+
+  /** 页面上提交了一次生成：按标注的消耗扣减估算余额 */
+  const noteGeneration = () => {
+    if (lifecycle.isDead() || !matched?.quotaRule.costRegex) return;
+    rememberCost();
+    if (!lastCost || Date.now() - lastGenerationAt < GENERATION_DEDUPE_MS) return;
+    lastGenerationAt = Date.now();
+    bridge.send({ type: 'CONSUME_QUOTA', payload: { toolId: matched.id, cost: lastCost } });
   };
 
   const syncObserver = () => {
@@ -43,6 +66,7 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
         () => {
           pendingSince = undefined;
           reportQuotaIfChanged();
+          rememberCost();
         },
         Math.min(QUOTA_MUTATION_DEBOUNCE_MS, remaining)
       );
@@ -79,6 +103,7 @@ export function createToolBinding(lifecycle: ContentLifecycle, bridge: Extension
     effectiveConfig: (): ToolConfig => matched ?? getFallbackConfig(),
     load,
     reportQuotaIfChanged,
+    noteGeneration,
 
     startQuotaTracking() {
       if (!matched) return;

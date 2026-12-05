@@ -15,11 +15,9 @@ import {
   RecentDownloadCandidate,
   restoreProjectMedia,
   sanitizeHiddenMediaByProject,
-  ToolId,
-  ColabComposePlan,
-  ColabHandoffResult
+  ToolId
 } from '@workspace/shared';
-import { DRIVE_COPY_TIMEOUT_MS } from '../lib/ext-message';
+import { useColabHandoff } from './useColabHandoff';
 
 /** 需略大于原生宿主的 FFmpeg 超时上限（合成按时长放宽至 4 小时，音频处理通常远小于该值） */
 const COMPOSE_RESPONSE_TIMEOUT_MS = 4 * 60 * 60 * 1000 + 60_000;
@@ -71,7 +69,8 @@ export function useProjectMedia({
   const [composeProgress, setComposeProgress] = useState<ComposeProgressEvent | null>(null);
   const [audioPreview, setAudioPreview] = useState<AudioPreviewState | null>(null);
   const [isProcessingAudio, setIsProcessingAudio] = useState(false);
-  const [colabNotice, setColabNotice] = useState<{ project: string; message: string } | null>(null);
+  /** 当前素材列表属于哪个项目；切换项目后到新列表返回前两者不一致 */
+  const [mediaProject, setMediaProject] = useState<string | null>(null);
 
   const mediaReqSeqRef = useRef(0);
   const hiddenMediaByProjectRef = useRef(hiddenMediaByProject);
@@ -110,6 +109,7 @@ export function useProjectMedia({
       if (seq !== mediaReqSeqRef.current) return res;
       if (res.ok && res.data) {
         setProjectMedia(res.data.media ?? []);
+        setMediaProject(projectName);
       }
       return res;
     },
@@ -163,7 +163,8 @@ export function useProjectMedia({
         if (ev.at > mountTimeRef.current) {
           void refreshProjectMedia(currentProjectRef.current);
           if (ev.ok) {
-            showToast(`已归集 ${ev.filename} →「${ev.project}」`, false, {
+            const linked = ev.linkedItem ? ` · ${ev.linkedItem}` : '';
+            showToast(`已归集 ${ev.filename} →「${ev.project}」${linked}`, false, {
               label: '去合成 →',
               onClick: () => setActiveTab('archives')
             });
@@ -470,47 +471,15 @@ export function useProjectMedia({
     [currentProjectRef, refreshProjectMedia, sendExtMessage, setIsWorking, showToast]
   );
 
-  const handleOpenColabComposer = useCallback(async (plan?: ColabComposePlan) => {
-    const proj = currentProjectRef.current;
-    setIsWorking(true);
-    setColabNotice(null);
-    showToast(`正在准备「${proj}」的 Colab 剪辑…`);
-    const res = await sendExtMessage<NativeActionResult<ColabHandoffResult>>(
-      {
-        type: 'NATIVE_EXPORT_COLAB_NOTEBOOK',
-        payload: {
-          project: proj,
-          plan,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
-        }
-      },
-      DRIVE_COPY_TIMEOUT_MS
-    );
-    setIsWorking(false);
-    switchTool('colab');
-    if (!res.ok) {
-      showToast(`已打开 Colab（导出模板失败：${res.message}）`, true);
-      return;
-    }
-    // 下一步操作说明较长，常驻在素材页而不是几秒就消失的提示里
-    const planIgnored = Boolean(plan) && !res.data?.planApplied;
-    setColabNotice({
-      project: proj,
-      message: planIgnored
-        ? `${res.message}。注意：桌面端版本较旧，笔记本没有带上工作台列表，请更新桌面端`
-        : res.message
-    });
-    showToast('已打开 Colab，下一步见「素材/合成」页顶部说明');
-    if (res.data?.driveReady === false) {
-      const revealed = await sendExtMessage({
-        type: 'NATIVE_REVEAL_ARCHIVE_FILE',
-        payload: { filename: res.data.filename }
-      });
-      if (!revealed.ok) showToast(revealed.message, true);
-    }
-  }, [currentProjectRef, sendExtMessage, setIsWorking, showToast, switchTool]);
-
-  const dismissColabNotice = useCallback(() => setColabNotice(null), []);
+  const colab = useColabHandoff({
+    currentProjectRef,
+    sendExtMessage,
+    setIsWorking,
+    switchTool,
+    showToast,
+    openArchiveFile: handleOpenArchiveFile,
+    refreshProjectMedia
+  });
 
   return {
     hiddenMediaByProject,
@@ -542,8 +511,7 @@ export function useProjectMedia({
     handleRestoreHiddenMedia,
     handleScanRecentDownloads,
     handleImportDownload,
-    colabNotice,
-    handleOpenColabComposer,
-    dismissColabNotice
+    mediaProject,
+    ...colab
   };
 }

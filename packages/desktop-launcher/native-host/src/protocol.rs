@@ -185,6 +185,20 @@ pub(crate) struct ExportColabPayload {
     pub(crate) time_zone: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveColabPlanPayload {
+    pub(crate) project: String,
+    pub(crate) plan: ColabPlanPayload,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ColabStatusPayload {
+    #[serde(default)]
+    pub(crate) project: String,
+}
+
 /// 工作台当前的合成设置，字段含义与 `ComposeVideoPayload` 一致
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

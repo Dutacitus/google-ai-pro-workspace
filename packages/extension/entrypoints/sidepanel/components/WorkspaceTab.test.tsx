@@ -108,3 +108,26 @@ describe('WorkspaceTab UI flows', () => {
     expect(onSplitAndOpenStoryboard).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('WorkspaceTab quota age and music item', () => {
+  it('shows how old a reading is and sends a music item only to Flow Music', () => {
+    render(
+      <WorkspaceTab
+        {...createDefaultProps({
+          quotas: {
+            flow: {
+              text: '850 积分',
+              numericValue: 850,
+              status: 'ok',
+              updatedAt: Date.now() - 3 * 60 * 60 * 1000
+            }
+          },
+          storyboardItems: [{ id: 'm', text: '轻快配乐', done: false, kind: 'music' }]
+        })}
+      />
+    );
+    expect(screen.getByText('850 积分 · 3 小时前更新')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '▶ 发 Music' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Flow' })).toBeNull();
+  });
+});

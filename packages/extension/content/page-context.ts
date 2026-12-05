@@ -60,6 +60,22 @@ export function waitForPromptInput(
   });
 }
 
+/** 回复容器里混入的图标字体连字与「思考过程」折叠按钮 */
+const ICON_LINE_RE =
+  /^(?:expand_more|expand_less|chevron_right|keyboard_arrow_(?:down|up)|content_copy|thumb_up|thumb_down|more_vert|volume_up)$/;
+const THINKING_PREFIX_RE =
+  /^\s*(?:(?:thoughts|show thinking|hide thinking|思考过程|显示思路|想法)\s+)?expand_(?:more|less)\s*/i;
+
+export function cleanResponseText(raw: string): string {
+  return raw
+    .trim()
+    .replace(THINKING_PREFIX_RE, '')
+    .split('\n')
+    .filter((line) => !ICON_LINE_RE.test(line.trim()))
+    .join('\n')
+    .trim();
+}
+
 /** 按工具专属选择器、再按通用选择器，取页面上最后一条非空回复 */
 export function extractLatestResponseText(config: ToolConfig): string | null {
   const selectors = new Set([...(config.responseSelectors ?? []), ...GENERIC_RESPONSE_SELECTORS]);
@@ -74,7 +90,7 @@ export function extractLatestResponseText(config: ToolConfig): string | null {
 
     for (let i = nodes.length - 1; i >= 0; i--) {
       const el = nodes[i];
-      const text = (el.innerText || extractVisibleText(el)).trim();
+      const text = cleanResponseText(el.innerText || extractVisibleText(el));
       if (text) return text;
     }
   }

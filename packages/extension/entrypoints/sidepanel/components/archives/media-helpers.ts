@@ -119,6 +119,34 @@ export function syncNameSelection(
   return next;
 }
 
+/** 把可见列表的新顺序写回完整记录：暂时不在列表里的名字保持原位 */
+export function mergeNameOrder(saved: string[], visible: string[]): string[] {
+  const visibleSet = new Set(visible);
+  const queue = [...visible];
+  const merged: string[] = [];
+  for (const name of saved) {
+    if (!visibleSet.has(name)) merged.push(name);
+    else if (queue.length > 0) merged.push(queue.shift()!);
+  }
+  return [...merged, ...queue];
+}
+
+/**
+ * 决定音轨默认值：沿用手动选择（含“无”）；`followNewest` 时，手动选择之后下载的新文件接管。
+ * 返回空串表示不使用该音轨。
+ */
+export function resolveTrackChoice(
+  available: ProjectMediaEntry[],
+  fallback: ProjectMediaEntry | undefined,
+  choice: { name: string; at: number } | undefined,
+  followNewest: boolean
+): string {
+  const chosenExists = choice && (!choice.name || available.some((a) => a.filename === choice.name));
+  if (!chosenExists) return fallback?.filename ?? '';
+  if (followNewest && fallback && fallback.updatedAt > choice.at) return fallback.filename;
+  return choice.name;
+}
+
 export function moveNameInList(list: string[], filename: string, delta: -1 | 1): string[] {
   const idx = list.indexOf(filename);
   const targetIdx = idx + delta;

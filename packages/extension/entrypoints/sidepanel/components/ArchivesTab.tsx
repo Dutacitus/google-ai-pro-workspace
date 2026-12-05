@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ArchiveFileEntry,
   ColabComposePlan,
@@ -59,7 +59,8 @@ export interface ArchivesTabProps {
   onScanRecentDownloads: () => void;
   onImportDownload: (sourcePath: string, moveFile: boolean) => void;
   onOpenColabComposer: (plan?: ColabComposePlan) => void;
-  colabNotice?: { project: string; message: string } | null;
+  onSyncColabPlan?: (project: string, plan: ColabComposePlan) => void;
+  colabNotice?: { project: string; message: string; playFilename?: string } | null;
   onDismissColabNotice?: () => void;
   onReadArchive: (entry: ArchiveFileEntry) => void;
   onDeleteArchive: (entry: ArchiveFileEntry) => void;
@@ -101,6 +102,7 @@ export function ArchivesTab({
   onScanRecentDownloads,
   onImportDownload,
   onOpenColabComposer,
+  onSyncColabPlan,
   colabNotice,
   onDismissColabNotice,
   onReadArchive,
@@ -109,6 +111,18 @@ export function ArchivesTab({
   onLoadPreviewToDraft
 }: ArchivesTabProps) {
   const colabPlanRef = useRef<ColabComposePlan | undefined>(undefined);
+  const [emptyHintProject, setEmptyHintProject] = useState<string | null>(null);
+  const dismissEmptyHint = useCallback(() => setEmptyHintProject(null), []);
+  const handleOpenColab = () => {
+    const plan = colabPlanRef.current;
+    // 导出一个什么都不合成的笔记本没有意义
+    if (plan && plan.videoFilenames.length === 0) {
+      setEmptyHintProject(currentProject);
+      return;
+    }
+    onOpenColabComposer(plan);
+  };
+  const canSyncColabPlan = Boolean(storageStatus?.syncEnabled && storageStatus.driveRunning);
   const storagePill = storageStatus?.syncEnabled
     ? storageStatus.driveRunning
       ? { label: '☁ Google 云盘', cls: 'status-pill status-pill-ok' }
@@ -140,7 +154,7 @@ export function ArchivesTab({
           </button>
           <button
             type="button"
-            onClick={() => onOpenColabComposer(colabPlanRef.current)}
+            onClick={handleOpenColab}
             disabled={isWorking}
             className="sp-btn sp-btn-primary"
             title={`按当前勾选、顺序和配乐生成「${currentProject}」的剪辑 Notebook 并打开 Google Colab`}
@@ -170,14 +184,24 @@ export function ArchivesTab({
           style={{ fontSize: 11, lineHeight: 1.5, marginBottom: 8, wordBreak: 'break-all' }}
         >
           <div>{colabNotice.message}</div>
-          <button
-            type="button"
-            onClick={onDismissColabNotice}
-            className="sp-btn sp-btn-ghost sp-btn-icon"
-            style={{ marginTop: 4 }}
-          >
-            知道了
-          </button>
+          <div style={{ display: 'flex', gap: 5, marginTop: 4 }}>
+            {colabNotice.playFilename && (
+              <button
+                type="button"
+                onClick={() => onOpenArchiveFile(currentProject, colabNotice.playFilename!)}
+                className="sp-btn sp-btn-primary sp-btn-icon"
+              >
+                ▶ 播放 Colab 成片
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onDismissColabNotice}
+              className="sp-btn sp-btn-ghost sp-btn-icon"
+            >
+              知道了
+            </button>
+          </div>
         </div>
       )}
 
@@ -208,6 +232,9 @@ export function ArchivesTab({
         onScanRecentDownloads={onScanRecentDownloads}
         onImportDownload={onImportDownload}
         colabPlanRef={colabPlanRef}
+        onSyncColabPlan={canSyncColabPlan ? onSyncColabPlan : undefined}
+        showEmptySelectionHint={emptyHintProject === currentProject}
+        onDismissEmptySelectionHint={dismissEmptyHint}
       />
 
       <ArchiveFilesSection

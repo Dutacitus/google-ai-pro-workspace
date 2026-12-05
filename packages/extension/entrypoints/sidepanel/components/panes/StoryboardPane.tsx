@@ -20,6 +20,7 @@ interface StoryboardPaneProps {
   templateHook: ReturnType<typeof useTemplateBriefs>;
   storyboardHook: ReturnType<typeof useStoryboard>;
   dispatchTextTo: DispatchTextTo;
+  onGrabAndSplit: () => void;
   showToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -32,6 +33,7 @@ export function StoryboardPane({
   templateHook,
   storyboardHook,
   dispatchTextTo,
+  onGrabAndSplit,
   showToast
 }: StoryboardPaneProps) {
   return (
@@ -73,6 +75,9 @@ export function StoryboardPane({
       onResetAllStoryboard={storyboardHook.handleResetAllStoryboard}
       onRemoveStoryboardItem={storyboardHook.handleRemoveStoryboardItem}
       onClearCompletedStoryboard={storyboardHook.handleClearCompletedStoryboard}
+      onToggleStoryboardKind={storyboardHook.handleToggleStoryboardKind}
+      onUnlinkStoryboardDownload={storyboardHook.handleUnlinkStoryboardDownload}
+      onGrabAndSplit={onGrabAndSplit}
       onDispatchTextTo={dispatchTextTo}
       onApplyTemplateToDraft={templateHook.handleApplyTemplateToDraft}
       onAddTemplate={templateHook.handleAddTemplate}

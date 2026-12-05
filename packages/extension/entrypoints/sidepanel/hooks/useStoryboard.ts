@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildBridgeShotPrompt,
   buildContinuityPolishPrompt,
-  inferQueueTargetTool,
+  inferQueueTargetForParts,
+  markStoryboardSent,
   QueueTargetTool,
-  splitStoryboardPrompts,
+  resetStoryboardItem,
+  splitStoryboardItems,
   StoryboardItem,
+  StoryboardPart,
   TemplateBrief,
   ToolId
 } from '@workspace/shared';
@@ -107,10 +110,7 @@ export function useStoryboard({
       setQueueTargetByProject(cleanTargetMap);
       const storedTarget = cleanTargetMap[resolvedProject];
       setQueueTargetToolState(
-        storedTarget ??
-          (currentItems.length > 0
-            ? inferQueueTargetTool(currentItems.map((item) => item.text))
-            : 'flow')
+        storedTarget ?? (currentItems.length > 0 ? inferQueueTargetForParts(currentItems) : 'flow')
       );
     },
     []
@@ -122,20 +122,30 @@ export function useStoryboard({
     chrome.storage.local.set({ storyboardItems: nextList });
     const storedTarget = queueTargetByProjectRef.current[projectName];
     setQueueTargetToolState(
-      storedTarget ??
-        (nextList.length > 0 ? inferQueueTargetTool(nextList.map((item) => item.text)) : 'flow')
+      storedTarget ?? (nextList.length > 0 ? inferQueueTargetForParts(nextList) : 'flow')
     );
   }, []);
 
-  const markStoryboardDone = useCallback(
-    (id: string) => {
+  /** 改写当前项目里的某一条；条目已不存在时忽略 */
+  const patchItem = useCallback(
+    (id: string, change: (item: StoryboardItem) => StoryboardItem) => {
       const proj = currentProjectRef.current;
       const list = storyboardByProjectRef.current[proj] ?? [];
-      if (!list.some((s) => s.id === id)) return;
-      const next = list.map((s) => (s.id === id ? { ...s, done: true } : s));
-      persistStoryboardForProject(proj, next);
+      if (!list.some((s) => s.id === id)) return false;
+      persistStoryboardForProject(
+        proj,
+        list.map((s) => (s.id === id ? change(s) : s))
+      );
+      return true;
     },
     [currentProjectRef, persistStoryboardForProject]
+  );
+
+  const markStoryboardDone = useCallback(
+    (id: string, toolId?: ToolId) => {
+      patchItem(id, (item) => markStoryboardSent(item, toolId));
+    },
+    [patchItem]
   );
 
   useEffect(() => {
@@ -178,54 +188,80 @@ export function useStoryboard({
     return () => chrome.storage.onChanged.removeListener(onStorageChange);
   }, [currentProjectRef]);
 
-  const splitDraftIntoStoryboard = useCallback(
-    (switchToStoryboardTab: boolean, mode: 'replace' | 'append' = 'replace') => {
-      const parts = splitStoryboardPrompts(draft);
-      if (parts.length === 0) {
-        showToast('未能从草稿中拆出有效分镜', true);
-        return;
-      }
+  /** 把拆好的段落写入当前项目队列，返回给用户看的结果说明 */
+  const applyStoryboardParts = useCallback(
+    (parts: StoryboardPart[], mode: 'replace' | 'append') => {
       const now = Date.now();
-      const newItems: StoryboardItem[] = parts.map((text, idx) => ({
+      const newItems: StoryboardItem[] = parts.map((part, idx) => ({
         id: `sb-${now}-${idx}`,
-        text,
-        done: false
+        text: part.text,
+        done: false,
+        ...(part.kind ? { kind: part.kind } : {})
       }));
       const proj = currentProjectRef.current;
       const currentList = storyboardByProjectRef.current[proj] ?? [];
       const next = mode === 'append' ? [...currentList, ...newItems] : newItems;
       persistStoryboardForProject(proj, next);
       if (mode === 'replace' || currentList.length === 0) {
-        persistQueueTargetForProject(proj, inferQueueTargetTool(parts));
+        persistQueueTargetForProject(proj, inferQueueTargetForParts(parts));
       }
+      const music = parts.filter((p) => p.kind === 'music').length;
+      const shots = parts.length - music;
+      const counted = [shots ? `${shots} 条分镜` : '', music ? `${music} 条配乐` : '']
+        .filter(Boolean)
+        .join('和 ');
+      return mode === 'append' ? `已追加 ${counted}（共 ${next.length} 条）` : `已拆分为 ${counted}`;
+    },
+    [currentProjectRef, persistStoryboardForProject, persistQueueTargetForProject]
+  );
+
+  const splitDraftIntoStoryboard = useCallback(
+    (switchToStoryboardTab: boolean, mode: 'replace' | 'append' = 'replace') => {
+      const parts = splitStoryboardItems(draft);
+      if (parts.length === 0) {
+        showToast('未能从草稿中拆出有效分镜', true);
+        return;
+      }
+      const message = applyStoryboardParts(parts, mode);
       if (switchToStoryboardTab) {
         setActiveTab('storyboard');
       }
-      showToast(
-        mode === 'append'
-          ? `已追加 ${newItems.length} 条分镜（共 ${next.length} 条）`
-          : `已拆分为 ${newItems.length} 条分镜`
-      );
+      showToast(message);
     },
-    [
-      draft,
-      currentProjectRef,
-      persistStoryboardForProject,
-      persistQueueTargetForProject,
-      setActiveTab,
-      showToast
-    ]
+    [draft, applyStoryboardParts, setActiveTab, showToast]
   );
 
   const handleToggleStoryboardDone = useCallback(
     (id: string) => {
-      const proj = currentProjectRef.current;
-      const next = (storyboardByProjectRef.current[proj] ?? []).map((s) =>
-        s.id === id ? { ...s, done: !s.done } : s
+      patchItem(id, (item) =>
+        item.done ? resetStoryboardItem(item) : markStoryboardSent(item, undefined)
       );
-      persistStoryboardForProject(proj, next);
     },
-    [currentProjectRef, persistStoryboardForProject]
+    [patchItem]
+  );
+
+  const handleToggleStoryboardKind = useCallback(
+    (id: string) => {
+      patchItem(id, ({ id: itemId, text, kind }) => ({
+        id: itemId,
+        text,
+        done: false,
+        ...(kind === 'music' ? {} : { kind: 'music' as const })
+      }));
+    },
+    [patchItem]
+  );
+
+  const handleUnlinkStoryboardDownload = useCallback(
+    (id: string) => {
+      patchItem(id, (item) => {
+        const next = { ...item };
+        delete next.downloadedFile;
+        delete next.downloadedAt;
+        return next;
+      });
+    },
+    [patchItem]
   );
 
   const handleUpdateStoryboardItem = useCallback(
@@ -271,7 +307,7 @@ export function useStoryboard({
     const proj = currentProjectRef.current;
     const list = storyboardByProjectRef.current[proj] ?? [];
     if (list.length === 0) return;
-    const next = list.map((s) => ({ ...s, done: false }));
+    const next = list.map(resetStoryboardItem);
     persistStoryboardForProject(proj, next);
     showToast('已重置全部分镜状态');
   }, [currentProjectRef, persistStoryboardForProject, showToast]);
@@ -294,7 +330,7 @@ export function useStoryboard({
   const handlePolishQueueContinuity = useCallback(
     (autoSubmit?: boolean) => {
       const list = storyboardByProjectRef.current[currentProjectRef.current] ?? [];
-      if (list.length < 2) {
+      if (list.filter((s) => s.kind !== 'music').length < 2) {
         showToast('至少需要 2 条分镜才能做队列衔接优化', true);
         return;
       }
@@ -326,8 +362,11 @@ export function useStoryboard({
     persistStoryboardForProject,
     syncStoryboardForProjectSwitch,
     markStoryboardDone,
+    applyStoryboardParts,
     splitDraftIntoStoryboard,
     handleToggleStoryboardDone,
+    handleToggleStoryboardKind,
+    handleUnlinkStoryboardDownload,
     handleUpdateStoryboardItem,
     handleMoveStoryboardItem,
     handleAddStoryboardItem,

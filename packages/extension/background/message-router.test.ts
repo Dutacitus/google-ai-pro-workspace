@@ -180,3 +180,23 @@ describe('runtime message router', () => {
     expect(store.quotas).toEqual({ flow: broken });
   });
 });
+
+describe('quota estimate', () => {
+  it('deducts a generation cost without refreshing the reading time', async () => {
+    store.quotas = {
+      flow: { text: '剩余: 100 积分', numericValue: 100, status: 'ok', updatedAt: 5 }
+    };
+    const { send, settle } = setup();
+    send({ type: 'CONSUME_QUOTA', payload: { toolId: 'flow', cost: 24 } }, contentSender);
+    send({ type: 'CONSUME_QUOTA', payload: { toolId: 'flow', cost: -3 } }, contentSender);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+    expect((store.quotas as Record<string, unknown>).flow).toEqual({
+      text: '约剩余: 76 积分（估算）',
+      numericValue: 76,
+      status: 'ok',
+      updatedAt: 5,
+      estimated: true
+    });
+  });
+});

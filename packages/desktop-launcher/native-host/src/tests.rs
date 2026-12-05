@@ -5,7 +5,9 @@ use crate::compose::{
     resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
 };
 use crate::archive::handle_backfill_drive;
-use crate::colab::handle_export_colab_notebook;
+use crate::colab::{
+    handle_export_colab_notebook, handle_get_colab_status, handle_save_colab_plan, PLAN_FILENAME,
+};
 use crate::media::{find_safe_project_file, handle_delete_media_file};
 use crate::protocol::{ExportColabPayload, MediaMetaCacheEntry, ProfileQuotaSnapshot, MAX_MSG_LEN};
 use crate::quota::{
@@ -349,7 +351,7 @@ fn colab_handoff_backfills_project_media_when_drive_is_ready() {
         ..Default::default()
     };
 
-    let resp = handle_export_colab_notebook(&drive, DriveState::Ready, &roots, payload());
+    let resp = handle_export_colab_notebook(&temp_dir("colab_app"), &drive, DriveState::Ready, &roots, payload());
     assert!(resp.ok, "{}", resp.message);
     let data = resp.data.unwrap();
     assert_eq!(data["driveReady"], true);
@@ -358,7 +360,7 @@ fn colab_handoff_backfills_project_media_when_drive_is_ready() {
     assert!(!drive.join("别的项目").exists());
     assert!(downloads.join("短片X/shot.mp4").is_file());
 
-    let again = handle_export_colab_notebook(&drive, DriveState::Ready, &roots, payload());
+    let again = handle_export_colab_notebook(&temp_dir("colab_app"), &drive, DriveState::Ready, &roots, payload());
     assert_eq!(again.data.unwrap()["backfill"]["copied"], 0);
 
     for dir in [drive, archive, downloads] {
@@ -379,7 +381,7 @@ fn colab_handoff_points_at_local_media_when_drive_is_unavailable() {
         ..Default::default()
     };
 
-    let resp = handle_export_colab_notebook(&archive, DriveState::Unavailable, &roots, payload);
+    let resp = handle_export_colab_notebook(&temp_dir("colab_app"), &archive, DriveState::Unavailable, &roots, payload);
     assert!(resp.ok, "{}", resp.message);
     assert!(resp.message.contains("上传笔记本"), "{}", resp.message);
     let data = resp.data.unwrap();
@@ -505,6 +507,7 @@ fn drive_backfill_treats_sanitized_and_original_names_as_one_file() {
 fn export_colab_notebook_writes_valid_json() {
     let root = temp_dir("colab_nb");
     let resp = handle_export_colab_notebook(
+        &temp_dir("colab_app"),
         &root,
         DriveState::Disabled,
         &[],
@@ -1586,11 +1589,11 @@ fn colab_notebook_carries_the_workbench_plan_with_drive_filenames() {
     }))
     .unwrap();
 
-    let resp = handle_export_colab_notebook(&drive, DriveState::Ready, std::slice::from_ref(&downloads), payload);
+    let resp = handle_export_colab_notebook(&temp_dir("colab_app"), &drive, DriveState::Ready, std::slice::from_ref(&downloads), payload);
     assert!(resp.ok, "{}", resp.message);
     assert!(resp.message.contains("合成 3 段视频"), "{}", resp.message);
     assert!(resp.message.contains("1 个素材未能在云盘中找到"), "{}", resp.message);
-    assert!(resp.message.contains("字幕文本不会带到 Colab"), "{}", resp.message);
+    assert!(resp.message.contains("字幕会一并烧录"), "{}", resp.message);
     assert_eq!(resp.data.unwrap()["planApplied"], true);
 
     let plan = exported_plan(&drive);
@@ -1627,7 +1630,7 @@ fn colab_notebook_keeps_an_empty_selection_and_rejects_odd_settings() {
     }))
     .unwrap();
 
-    let resp = handle_export_colab_notebook(&root, DriveState::Disabled, &[], payload);
+    let resp = handle_export_colab_notebook(&temp_dir("colab_app"), &root, DriveState::Disabled, &[], payload);
     assert!(resp.ok, "{}", resp.message);
     assert!(resp.message.contains("没有选中任何视频"), "{}", resp.message);
     let plan = exported_plan(&root);
@@ -1638,8 +1641,172 @@ fn colab_notebook_keeps_an_empty_selection_and_rejects_odd_settings() {
     assert!(exported_source_line(&root, "ASPECT_RATIO = ").starts_with("ASPECT_RATIO = \"original\"  #"));
 
     // 没有计划时保留模板默认值，笔记本回到合成目录内全部视频
-    let resp = handle_export_colab_notebook(&root, DriveState::Disabled, &[], ExportColabPayload::default());
+    let resp = handle_export_colab_notebook(&temp_dir("colab_app"), &root, DriveState::Disabled, &[], ExportColabPayload::default());
     assert_eq!(resp.data.unwrap()["planApplied"], false);
     assert!(exported_source_line(&root, "WORKBENCH_PLAN_JSON = ").starts_with("WORKBENCH_PLAN_JSON = \"\"  #"));
     let _ = fs::remove_dir_all(root);
+}
+
+fn read_plan_file(project_dir: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(project_dir.join(PLAN_FILENAME)).unwrap()).unwrap()
+}
+
+fn save_plan_payload(videos: &[&str], subtitle: &str) -> crate::protocol::SaveColabPlanPayload {
+    serde_json::from_value(serde_json::json!({
+        "project": "甲",
+        "plan": { "videoFilenames": videos, "transition": "fade", "subtitleText": subtitle }
+    }))
+    .unwrap()
+}
+
+#[test]
+fn colab_plan_file_follows_the_workbench_after_export() {
+    let drive = temp_dir("planfile_drive");
+    let downloads = temp_dir("planfile_downloads");
+    let app = temp_dir("planfile_app");
+    fs::create_dir_all(drive.join("甲")).unwrap();
+    fs::create_dir_all(downloads.join("甲")).unwrap();
+    fs::write(drive.join("甲/a.mp4"), b"a").unwrap();
+    let roots = [downloads.clone()];
+    let save = |videos: &[&str], subtitle: &str| {
+        handle_save_colab_plan(&drive, DriveState::Ready, &roots, save_plan_payload(videos, subtitle))
+    };
+
+    // 还没导出过笔记本时不往项目目录里写东西
+    assert_eq!(save(&["a.mp4"], "").data.unwrap()["saved"], false);
+    assert!(!drive.join("甲").join(PLAN_FILENAME).exists());
+
+    let export: ExportColabPayload = serde_json::from_value(serde_json::json!({
+        "project": "甲",
+        "plan": { "videoFilenames": ["a.mp4"], "transition": "fade" }
+    }))
+    .unwrap();
+    let resp = handle_export_colab_notebook(&app, &drive, DriveState::Ready, &roots, export);
+    assert!(resp.ok, "{}", resp.message);
+    assert_eq!(resp.data.unwrap()["planSaved"], true);
+    let exported = read_plan_file(&drive.join("甲"));
+    assert_eq!(exported, exported_plan(&drive));
+    assert_eq!(exported["project"], "甲");
+
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(save(&["a.mp4"], "").data.unwrap()["saved"], true);
+    assert_eq!(read_plan_file(&drive.join("甲"))["updatedAt"], exported["updatedAt"]);
+
+    // 只在本机的新素材先补传，计划里写云盘文件名
+    fs::write(downloads.join("甲/new…clip.mp4"), b"new").unwrap();
+    let saved = save(&["new…clip.mp4", "a.mp4"], " 第一句 ").data.unwrap();
+    assert_eq!(saved["unresolved"], 0);
+    let changed = read_plan_file(&drive.join("甲"));
+    assert_eq!(changed["videos"], serde_json::json!(["new_clip.mp4", "a.mp4"]));
+    assert_eq!(changed["subtitleText"], "第一句");
+    assert!(changed["updatedAt"].as_u64() > exported["updatedAt"].as_u64());
+
+    let offline = handle_save_colab_plan(&drive, DriveState::Unavailable, &roots, save_plan_payload(&[], ""));
+    assert_eq!(offline.data.unwrap()["saved"], false);
+    assert_eq!(read_plan_file(&drive.join("甲")), changed);
+
+    let bare = ExportColabPayload { project: Some("甲".into()), ..Default::default() };
+    assert!(handle_export_colab_notebook(&app, &drive, DriveState::Ready, &roots, bare).ok);
+    assert!(!drive.join("甲").join(PLAN_FILENAME).exists());
+
+    for dir in [drive, downloads, app] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn colab_status_lists_synced_outputs_newest_first() {
+    let drive = temp_dir("status_drive");
+    let app = temp_dir("status_app");
+    fs::create_dir_all(drive.join("甲")).unwrap();
+    for (name, body) in [
+        ("colab_final_old.mp4", "1"),
+        ("colab_subtitled_new.mp4", "22"),
+        ("colab_final_empty.mp4", ""),
+        ("colab_final_writing.mp4.part", "3"),
+        ("final-local.mp4", "4"),
+    ] {
+        fs::write(drive.join("甲").join(name), body).unwrap();
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .open(drive.join("甲/colab_final_old.mp4"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    let query = || serde_json::from_value(serde_json::json!({ "project": "甲" })).unwrap();
+
+    let data = handle_get_colab_status(&app, &drive, DriveState::Ready, query())
+        .data
+        .unwrap();
+    let names: Vec<&str> = data["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["filename"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["colab_subtitled_new.mp4", "colab_final_old.mp4"]);
+    assert!(data.get("notebookUrl").is_none());
+
+    let offline = handle_get_colab_status(&app, &drive, DriveState::Unavailable, query())
+        .data
+        .unwrap();
+    assert_eq!(offline["driveReady"], false);
+    assert_eq!(offline["outputs"], serde_json::json!([]));
+
+    for dir in [drive, app] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn colab_export_links_straight_to_the_synced_notebook() {
+    use crate::colab::DRIVE_ITEM_ID_XATTR;
+    use std::os::unix::fs::MetadataExt;
+
+    let drive = temp_dir("link_drive");
+    let app = temp_dir("link_app");
+    let notebook = drive.join("GoogleAIWorkspace_Composer.ipynb");
+    let export = || {
+        handle_export_colab_notebook(&app, &drive, DriveState::Ready, &[], ExportColabPayload::default())
+            .data
+            .unwrap()
+    };
+    let xattr = |args: &[&str]| {
+        assert!(Command::new("/usr/bin/xattr")
+            .args(args)
+            .arg(&notebook)
+            .status()
+            .unwrap()
+            .success());
+    };
+    let id = "1AbCdEfGhIjKlMnOpQrStUvWxYz_0123";
+    let url = format!("https://colab.research.google.com/drive/{id}");
+
+    assert!(export().get("notebookUrl").is_none());
+    xattr(&["-w", DRIVE_ITEM_ID_XATTR, id]);
+    let inode = fs::metadata(&notebook).unwrap().ino();
+    assert_eq!(export()["notebookUrl"], url.as_str());
+    assert_eq!(fs::metadata(&notebook).unwrap().ino(), inode, "必须原地覆盖");
+
+    // 属性丢失后沿用记下的 ID
+    xattr(&["-d", DRIVE_ITEM_ID_XATTR]);
+    assert_eq!(export()["notebookUrl"], url.as_str());
+    assert_eq!(fs::metadata(&notebook).unwrap().ino(), inode);
+
+    // 既没有属性也没记录、且早已超过同步时间：重建一次，让云盘重新分配
+    fs::remove_dir_all(&app).unwrap();
+    fs::hard_link(&notebook, drive.join("keep-inode")).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&notebook)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(600))
+        .unwrap();
+    assert!(export().get("notebookUrl").is_none());
+    assert_ne!(fs::metadata(&notebook).unwrap().ino(), inode);
+
+    let _ = fs::remove_dir_all(drive);
+    let _ = fs::remove_dir_all(app);
 }

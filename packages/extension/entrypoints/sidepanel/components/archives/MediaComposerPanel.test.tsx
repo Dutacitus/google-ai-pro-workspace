@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectMediaEntry } from '@workspace/shared';
+import { resetComposerMemory } from '../../lib/composer-memory';
 import { MediaComposerPanel } from './MediaComposerPanel';
+
+beforeEach(() => resetComposerMemory());
 
 afterEach(() => {
   cleanup();
