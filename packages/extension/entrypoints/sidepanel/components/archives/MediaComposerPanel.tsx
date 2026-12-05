@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import {
+  ColabComposePlan,
   ComposeImageVideoPayload,
   ComposeProgressEvent,
   ComposeVideoPayload,
@@ -26,7 +27,11 @@ import { useComposePresets } from './composer/useComposePresets';
 import { useComposerSelection } from './composer/useComposerSelection';
 import { useComposeSettings } from './composer/useComposeSettings';
 import { ComposeTimelinePreview } from './ComposeTimelinePreview';
-import { buildImageTimelineSummary, buildVideoTimelineSummary } from './media-helpers';
+import {
+  buildComposeOptions,
+  buildImageTimelineSummary,
+  buildVideoTimelineSummary
+} from './media-helpers';
 import { SubtitleTimelineDrawer } from './SubtitleTimelineDrawer';
 
 interface MediaComposerPanelProps {
@@ -55,6 +60,8 @@ interface MediaComposerPanelProps {
   onRestoreHiddenMedia: (project: string, filename?: string) => void;
   onScanRecentDownloads: () => void;
   onImportDownload: (sourcePath: string, moveFile: boolean) => void;
+  /** 持续写入当前合成设置，供「Colab AI 剪辑」读取 */
+  colabPlanRef?: MutableRefObject<ColabComposePlan | undefined>;
 }
 
 export function MediaComposerPanel({
@@ -82,7 +89,8 @@ export function MediaComposerPanel({
   onHideMedia,
   onRestoreHiddenMedia,
   onScanRecentDownloads,
-  onImportDownload
+  onImportDownload,
+  colabPlanRef
 }: MediaComposerPanelProps) {
   const [showImportDrawer, setShowImportDrawer] = useState(false);
   const [showSubtitleDrawer, setShowSubtitleDrawer] = useState(false);
@@ -136,6 +144,28 @@ export function MediaComposerPanel({
     videos.orderedNames.length,
     videos.selectedOrdered
   ]);
+
+  // 项目里还没有任何视频时不带计划，笔记本按云盘目录内容合成（或引导上传）
+  const hasProjectVideo = [...media, ...hiddenMedia].some(
+    (m) => m.kind === 'video' && !m.isOutput
+  );
+  useEffect(() => {
+    if (!colabPlanRef) return;
+    colabPlanRef.current = hasProjectVideo
+      ? {
+          videoFilenames: videos.selectedOrdered,
+          ...buildComposeOptions({
+            ...settings,
+            audioFilename: selectedAudio,
+            voiceoverFilename: selectedVoiceover,
+            subtitleText
+          })
+        }
+      : undefined;
+    return () => {
+      colabPlanRef.current = undefined;
+    };
+  });
 
   const latestOutputFilename =
     lastComposedOutput?.project === currentProject

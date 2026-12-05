@@ -172,6 +172,19 @@ describe('useProjectMedia Colab handoff', () => {
     expect(hook.result.current.colabNotice).toBeNull();
   });
 
+  it('submits the workbench plan and flags a desktop host that ignores it', async () => {
+    const { hook, sent } = setup(true);
+    const plan = { videoFilenames: ['a.mp4'], audioFilename: 'bgm.mp3' };
+    await act(() => hook.result.current.handleOpenColabComposer(plan));
+
+    expect(sent).toContainEqual({
+      type: 'NATIVE_EXPORT_COLAB_NOTEBOOK',
+      payload: { project: '短片X', plan, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    });
+    // 桩响应没有 planApplied，等同旧版原生宿主
+    expect(hook.result.current.colabNotice?.message).toContain('请更新桌面端');
+  });
+
   it('does not open the file manager when the notebook already lives in Drive', async () => {
     const { hook, sent } = setup(true);
     await act(() => hook.result.current.handleOpenColabComposer());

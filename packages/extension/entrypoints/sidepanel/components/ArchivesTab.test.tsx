@@ -387,3 +387,80 @@ describe('ArchivesTab UI flows', () => {
     expect(screen.getByText(/时间轴预览 · 15 段视频/)).toBeTruthy();
   });
 });
+
+describe('ArchivesTab Colab handoff plan', () => {
+  const entry = (filename: string, kind: 'video' | 'audio', isOutput = false) => ({
+    filename,
+    kind,
+    path: `/tmp/archives/默认项目/${filename}`,
+    source: 'workspace' as const,
+    sizeBytes: 1024,
+    updatedAt: 1700000000,
+    isOutput,
+    durationSec: 5
+  });
+  const clickColab = () => fireEvent.click(screen.getByRole('button', { name: 'Colab AI 剪辑' }));
+
+  it('passes the checked videos in list order with the chosen tracks and settings', () => {
+    const onOpenColabComposer = vi.fn();
+    render(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [
+            entry('a.mp4', 'video'),
+            entry('b.mp4', 'video'),
+            entry('c.mp4', 'video'),
+            entry('final-x.mp4', 'video', true),
+            entry('bgm-1.mp3', 'audio'),
+            entry('bgm-2.mp3', 'audio')
+          ],
+          onOpenColabComposer
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /b\.mp4/ }));
+    fireEvent.change(screen.getByDisplayValue(/bgm-1\.mp3/), { target: { value: 'bgm-2.mp3' } });
+    clickColab();
+
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        videoFilenames: ['a.mp4', 'c.mp4'],
+        audioFilename: 'bgm-2.mp3',
+        voiceoverFilename: undefined,
+        crossfadeSec: 0.6,
+        bgmVolume: 0.45,
+        transition: 'fade',
+        aspectRatio: 'original'
+      })
+    );
+  });
+
+  it('sends an empty selection when every video was removed from the list', () => {
+    const onOpenColabComposer = vi.fn();
+    render(
+      <ArchivesTab
+        {...createDefaultProps({
+          media: [entry('bgm-1.mp3', 'audio')],
+          hiddenMedia: [entry('a.mp4', 'video')],
+          onOpenColabComposer
+        })}
+      />
+    );
+    clickColab();
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ videoFilenames: [] })
+    );
+  });
+
+  it('sends no plan for a project that has no videos yet', () => {
+    const onOpenColabComposer = vi.fn();
+    render(
+      <ArchivesTab
+        {...createDefaultProps({ media: [entry('bgm-1.mp3', 'audio')], onOpenColabComposer })}
+      />
+    );
+    clickColab();
+    expect(onOpenColabComposer).toHaveBeenLastCalledWith(undefined);
+  });
+});

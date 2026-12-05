@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import {
   ArchiveFileEntry,
+  ColabComposePlan,
   ComposeImageVideoPayload,
   ComposeProgressEvent,
   ComposeVideoPayload,
@@ -56,7 +58,7 @@ export interface ArchivesTabProps {
   onRestoreHiddenMedia: (project: string, filename?: string) => void;
   onScanRecentDownloads: () => void;
   onImportDownload: (sourcePath: string, moveFile: boolean) => void;
-  onOpenColabComposer: () => void;
+  onOpenColabComposer: (plan?: ColabComposePlan) => void;
   colabNotice?: { project: string; message: string } | null;
   onDismissColabNotice?: () => void;
   onReadArchive: (entry: ArchiveFileEntry) => void;
@@ -106,6 +108,7 @@ export function ArchivesTab({
   onOpenArchiveDir,
   onLoadPreviewToDraft
 }: ArchivesTabProps) {
+  const colabPlanRef = useRef<ColabComposePlan | undefined>(undefined);
   const storagePill = storageStatus?.syncEnabled
     ? storageStatus.driveRunning
       ? { label: '☁ Google 云盘', cls: 'status-pill status-pill-ok' }
@@ -137,10 +140,10 @@ export function ArchivesTab({
           </button>
           <button
             type="button"
-            onClick={onOpenColabComposer}
+            onClick={() => onOpenColabComposer(colabPlanRef.current)}
             disabled={isWorking}
             className="sp-btn sp-btn-primary"
-            title={`生成已预填「${currentProject}」的剪辑 Notebook 并打开 Google Colab`}
+            title={`按当前勾选、顺序和配乐生成「${currentProject}」的剪辑 Notebook 并打开 Google Colab`}
           >
             Colab AI 剪辑
           </button>
@@ -204,6 +207,7 @@ export function ArchivesTab({
         onRestoreHiddenMedia={onRestoreHiddenMedia}
         onScanRecentDownloads={onScanRecentDownloads}
         onImportDownload={onImportDownload}
+        colabPlanRef={colabPlanRef}
       />
 
       <ArchiveFilesSection

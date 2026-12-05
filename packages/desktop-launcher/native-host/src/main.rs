@@ -1,5 +1,6 @@
 mod archive;
 mod backfill;
+mod colab;
 mod compose;
 mod media;
 mod protocol;
@@ -7,10 +8,10 @@ mod quota;
 mod util;
 
 use archive::{
-    handle_archive_text, handle_backfill_drive, handle_delete_archive, handle_export_colab_notebook,
-    handle_get_storage_status, handle_list_archives, handle_open_archive_dir,
+    handle_archive_text, handle_backfill_drive, handle_delete_archive, handle_get_storage_status, handle_list_archives, handle_open_archive_dir,
     handle_read_archive, handle_set_storage_settings,
 };
+use colab::handle_export_colab_notebook;
 use compose::{
     handle_compose_image_video_with_progress, handle_compose_project_video_with_progress,
     handle_process_audio, CancelCheck, ProgressCallback,
@@ -219,18 +220,19 @@ fn dispatch_request(
             }
         }
         "CANCEL_COMPOSE" => NativeResponse::ok("当前无进行中的合成任务"),
-        "EXPORT_COLAB_NOTEBOOK" => {
-            let p = req
-                .payload
-                .and_then(|v| serde_json::from_value::<ExportColabPayload>(v).ok())
-                .unwrap_or_default();
-            handle_export_colab_notebook(
+        "EXPORT_COLAB_NOTEBOOK" => match req
+            .payload
+            .map(serde_json::from_value::<ExportColabPayload>)
+            .unwrap_or_else(|| Ok(ExportColabPayload::default()))
+        {
+            Ok(p) => handle_export_colab_notebook(
                 archive_root,
                 drive_state(app_data_root, archive_root),
                 &local_workspace_roots(),
                 p,
-            )
-        }
+            ),
+            Err(e) => NativeResponse::err(format!("Colab 导出参数无效: {}", e)),
+        },
         "BACKFILL_DRIVE" => {
             let p = req
                 .payload

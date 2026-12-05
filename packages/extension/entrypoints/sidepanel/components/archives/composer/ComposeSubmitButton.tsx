@@ -1,5 +1,5 @@
 import { ComposeImageVideoPayload, ComposeVideoPayload, formatDuration } from '@workspace/shared';
-import { ComposeMode } from '../media-helpers';
+import { buildComposeOptions, ComposeMode } from '../media-helpers';
 import type { ComposeSettings } from './useComposeSettings';
 
 interface ComposeSubmitButtonProps {
@@ -41,13 +41,7 @@ export function ComposeSubmitButton({
   const submit = () => {
     const shared = {
       project: currentProject,
-      audioFilename: audioFilename || undefined,
-      voiceoverFilename: voiceoverFilename || undefined,
-      subtitleText: subtitleText.trim() || undefined,
-      crossfadeSec: settings.transition === 'none' ? 0 : settings.crossfadeSec,
-      bgmVolume: settings.bgmVolumePct / 100,
-      transition: settings.transition,
-      aspectRatio: settings.aspectRatio
+      ...buildComposeOptions({ ...settings, audioFilename, voiceoverFilename, subtitleText })
     };
     if (isVideo) {
       onComposeVideo({ ...shared, videoFilenames: videoNames });

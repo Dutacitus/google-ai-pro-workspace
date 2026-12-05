@@ -3,6 +3,7 @@
 use crate::protocol::BackfillReport;
 use crate::util::{
     copy_file_atomic, detect_media_kind, sanitize_filename, sanitize_project, unique_dest_path,
+    validate_existing_filename,
 };
 use std::collections::HashSet;
 use std::fs;
@@ -107,6 +108,37 @@ fn backfill_dir(source_dir: &Path, dest_dir: &Path, report: &mut BackfillReport)
             }
         }
     }
+}
+
+/// 工作台素材列表里的文件名在云盘项目目录中对应的实际文件名（补传时可能净化过或追加了 `-N`）
+pub(crate) fn drive_name_of(
+    local_roots: &[PathBuf],
+    drive_root: &Path,
+    project: &str,
+    name: &str,
+) -> Option<String> {
+    let name = validate_existing_filename(name)?;
+    let dest_dir = drive_root.join(project);
+    if dest_dir.join(name).is_file() {
+        return Some(name.to_string());
+    }
+    let size = local_roots.iter().find_map(|root| {
+        fs::metadata(root.join(project).join(name))
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+    })?;
+    let safe_name = sanitize_filename(name);
+    let mut matches: Vec<String> = visible_entries(&dest_dir, false)
+        .into_iter()
+        .filter(|(candidate, path)| {
+            is_name_or_copy(&sanitize_filename(candidate), &safe_name)
+                && fs::metadata(path).map(|m| m.len() == size).unwrap_or(false)
+        })
+        .map(|(candidate, _)| candidate)
+        .collect();
+    matches.sort_by_key(|candidate| sanitize_filename(candidate) != safe_name);
+    matches.into_iter().next()
 }
 
 /// 只复制不删除本机文件。`project` 为空时补传全部项目及根目录归档。

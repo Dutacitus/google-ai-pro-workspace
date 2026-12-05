@@ -187,6 +187,28 @@ export interface ColabHandoffResult {
   driveReady?: boolean;
   localMediaDir?: string;
   localMediaCount?: number;
+  /** 笔记本是否带上了本次提交的工作台合成设置；旧版原生宿主不返回 */
+  planApplied?: boolean;
+}
+
+/** 工作台当前的合成设置，随笔记本一起交给 Colab；项目里还没有视频时不传 */
+export type ColabComposePlan = Pick<
+  ComposeVideoPayload,
+  | 'videoFilenames'
+  | 'audioFilename'
+  | 'voiceoverFilename'
+  | 'crossfadeSec'
+  | 'bgmVolume'
+  | 'transition'
+  | 'aspectRatio'
+  | 'subtitleText'
+>;
+
+export interface ExportColabNotebookPayload {
+  project?: string;
+  plan?: ColabComposePlan;
+  /** IANA 时区名，Colab 运行时默认是 UTC，成片文件名按这个时区生成 */
+  timeZone?: string;
 }
 
 export type ComposeTransition =
@@ -401,5 +423,5 @@ export type ExtensionMessage =
       type: 'NATIVE_IMPORT_DOWNLOAD';
       payload: { sourcePath: string; project: string; moveFile?: boolean };
     }
-  | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: { project?: string } }
+  | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: ExportColabNotebookPayload }
   | { type: 'NATIVE_BACKFILL_DRIVE'; payload?: { project?: string } };

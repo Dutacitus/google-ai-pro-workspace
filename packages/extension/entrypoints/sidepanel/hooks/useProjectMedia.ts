@@ -16,6 +16,7 @@ import {
   restoreProjectMedia,
   sanitizeHiddenMediaByProject,
   ToolId,
+  ColabComposePlan,
   ColabHandoffResult
 } from '@workspace/shared';
 import { DRIVE_COPY_TIMEOUT_MS } from '../lib/ext-message';
@@ -469,13 +470,20 @@ export function useProjectMedia({
     [currentProjectRef, refreshProjectMedia, sendExtMessage, setIsWorking, showToast]
   );
 
-  const handleOpenColabComposer = useCallback(async () => {
+  const handleOpenColabComposer = useCallback(async (plan?: ColabComposePlan) => {
     const proj = currentProjectRef.current;
     setIsWorking(true);
     setColabNotice(null);
     showToast(`正在准备「${proj}」的 Colab 剪辑…`);
     const res = await sendExtMessage<NativeActionResult<ColabHandoffResult>>(
-      { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK', payload: { project: proj } },
+      {
+        type: 'NATIVE_EXPORT_COLAB_NOTEBOOK',
+        payload: {
+          project: proj,
+          plan,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        }
+      },
       DRIVE_COPY_TIMEOUT_MS
     );
     setIsWorking(false);
@@ -485,7 +493,13 @@ export function useProjectMedia({
       return;
     }
     // 下一步操作说明较长，常驻在素材页而不是几秒就消失的提示里
-    setColabNotice({ project: proj, message: res.message });
+    const planIgnored = Boolean(plan) && !res.data?.planApplied;
+    setColabNotice({
+      project: proj,
+      message: planIgnored
+        ? `${res.message}。注意：桌面端版本较旧，笔记本没有带上工作台列表，请更新桌面端`
+        : res.message
+    });
     showToast('已打开 Colab，下一步见「素材/合成」页顶部说明');
     if (res.data?.driveReady === false) {
       const revealed = await sendExtMessage({

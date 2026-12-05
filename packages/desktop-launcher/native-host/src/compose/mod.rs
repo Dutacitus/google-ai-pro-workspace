@@ -4,10 +4,8 @@ mod runner;
 mod srt;
 
 pub(crate) use audio::handle_process_audio;
-#[cfg(test)]
-pub(crate) use probe::normalize_transition;
 pub(crate) use probe::{
-    probe_audio_duration, probe_video_meta_opt, VideoClipMeta,
+    normalize_transition, probe_audio_duration, probe_video_meta_opt, VideoClipMeta,
 };
 use probe::{probe_image_dimensions, probe_video_clip, resolve_target_dimensions};
 #[cfg(test)]

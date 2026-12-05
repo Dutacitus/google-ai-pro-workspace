@@ -179,6 +179,32 @@ pub(crate) struct ProcessAudioPayload {
 pub(crate) struct ExportColabPayload {
     #[serde(default)]
     pub(crate) project: Option<String>,
+    #[serde(default)]
+    pub(crate) plan: Option<ColabPlanPayload>,
+    #[serde(default)]
+    pub(crate) time_zone: Option<String>,
+}
+
+/// 工作台当前的合成设置，字段含义与 `ComposeVideoPayload` 一致
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ColabPlanPayload {
+    #[serde(default)]
+    pub(crate) video_filenames: Vec<String>,
+    #[serde(default)]
+    pub(crate) voiceover_filename: Option<String>,
+    #[serde(default)]
+    pub(crate) audio_filename: Option<String>,
+    #[serde(default)]
+    pub(crate) crossfade_sec: Option<f64>,
+    #[serde(default)]
+    pub(crate) bgm_volume: Option<f64>,
+    #[serde(default)]
+    pub(crate) transition: Option<String>,
+    #[serde(default)]
+    pub(crate) aspect_ratio: Option<String>,
+    #[serde(default)]
+    pub(crate) subtitle_text: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

@@ -4,7 +4,8 @@ use crate::compose::{
     handle_compose_image_video, handle_compose_project_video, normalize_transition,
     resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
 };
-use crate::archive::{handle_backfill_drive, handle_export_colab_notebook};
+use crate::archive::handle_backfill_drive;
+use crate::colab::handle_export_colab_notebook;
 use crate::media::{find_safe_project_file, handle_delete_media_file};
 use crate::protocol::{ExportColabPayload, MediaMetaCacheEntry, ProfileQuotaSnapshot, MAX_MSG_LEN};
 use crate::quota::{
@@ -345,6 +346,7 @@ fn colab_handoff_backfills_project_media_when_drive_is_ready() {
     let roots = [archive.clone(), downloads.clone()];
     let payload = || ExportColabPayload {
         project: Some("短片X".into()),
+        ..Default::default()
     };
 
     let resp = handle_export_colab_notebook(&drive, DriveState::Ready, &roots, payload());
@@ -374,6 +376,7 @@ fn colab_handoff_points_at_local_media_when_drive_is_unavailable() {
     let roots = [archive.clone(), downloads.clone()];
     let payload = ExportColabPayload {
         project: Some("短片X".into()),
+        ..Default::default()
     };
 
     let resp = handle_export_colab_notebook(&archive, DriveState::Unavailable, &roots, payload);
@@ -507,6 +510,7 @@ fn export_colab_notebook_writes_valid_json() {
         &[],
         ExportColabPayload {
             project: Some("短片X".into()),
+            ..Default::default()
         },
     );
     assert!(resp.ok, "{}", resp.message);
@@ -1531,4 +1535,111 @@ fn compose_subtitles_survive_special_characters_in_path_end_to_end() {
     );
     assert!(resp.ok, "{}", resp.message);
     let _ = fs::remove_dir_all(&base);
+}
+
+fn exported_source_line(root: &Path, prefix: &str) -> String {
+    let raw = fs::read_to_string(root.join("GoogleAIWorkspace_Composer.ipynb")).unwrap();
+    let notebook: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    notebook["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|cell| cell["source"].as_array().unwrap())
+        .filter_map(|line| line.as_str())
+        .find(|line| line.starts_with(prefix))
+        .unwrap_or_else(|| panic!("笔记本里没有 {prefix}"))
+        .trim_end()
+        .to_string()
+}
+
+fn exported_plan(root: &Path) -> serde_json::Value {
+    let line = exported_source_line(root, "WORKBENCH_PLAN_JSON = ");
+    let literal = &line["WORKBENCH_PLAN_JSON = ".len()..line.rfind("  #").unwrap()];
+    let text: String = serde_json::from_str(literal).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn colab_notebook_carries_the_workbench_plan_with_drive_filenames() {
+    let drive = temp_dir("plan_drive");
+    let downloads = temp_dir("plan_downloads");
+    fs::create_dir_all(drive.join("甲")).unwrap();
+    fs::create_dir_all(downloads.join("甲")).unwrap();
+    // 云盘里已有同名但内容不同的文件，补传会追加 -1
+    fs::write(drive.join("甲/b.mp4"), b"b").unwrap();
+    fs::write(downloads.join("甲/shot…_a.mp4"), b"video-a").unwrap();
+    fs::write(downloads.join("甲/voice\"q.wav"), b"voice").unwrap();
+    fs::write(drive.join("甲/bgm.mp3"), b"bgm").unwrap();
+    let payload: ExportColabPayload = serde_json::from_value(serde_json::json!({
+        "project": "甲",
+        "timeZone": "America/Los_Angeles",
+        "plan": {
+            "videoFilenames": ["b.mp4", "shot…_a.mp4", "gone.mp4"],
+            "audioFilename": "bgm.mp3",
+            "voiceoverFilename": "voice\"q.wav",
+            "crossfadeSec": 0.4,
+            "bgmVolume": 9.0,
+            "transition": "dissolve",
+            "aspectRatio": "9:16",
+            "subtitleText": "字幕"
+        }
+    }))
+    .unwrap();
+
+    let resp = handle_export_colab_notebook(&drive, DriveState::Ready, std::slice::from_ref(&downloads), payload);
+    assert!(resp.ok, "{}", resp.message);
+    assert!(resp.message.contains("合成 3 段视频"), "{}", resp.message);
+    assert!(resp.message.contains("1 个素材未能在云盘中找到"), "{}", resp.message);
+    assert!(resp.message.contains("字幕文本不会带到 Colab"), "{}", resp.message);
+    assert_eq!(resp.data.unwrap()["planApplied"], true);
+
+    let plan = exported_plan(&drive);
+    assert_eq!(
+        plan["videos"],
+        serde_json::json!(["b.mp4", "shot__a.mp4", "gone.mp4"])
+    );
+    assert_eq!(plan["bgm"], "bgm.mp3");
+    let voice = plan["voiceover"].as_str().unwrap();
+    assert!(drive.join("甲").join(voice).is_file(), "{voice}");
+    for (prefix, expected) in [
+        ("PROJECT_NAME = ", "PROJECT_NAME = \"甲\"  #@param {type:\"string\"}"),
+        ("CROSSFADE_SEC = ", "CROSSFADE_SEC = 0.4  #@param {type:\"number\"}"),
+        ("BGM_VOLUME = ", "BGM_VOLUME = 1.5  #@param {type:\"number\"}"),
+    ] {
+        assert_eq!(exported_source_line(&drive, prefix), expected);
+    }
+    assert!(exported_source_line(&drive, "TRANSITION = ").starts_with("TRANSITION = \"dissolve\"  #@param ["));
+    assert!(exported_source_line(&drive, "ASPECT_RATIO = ").starts_with("ASPECT_RATIO = \"9:16\"  #@param ["));
+    assert!(exported_source_line(&drive, "TIME_ZONE = ").starts_with("TIME_ZONE = \"America/Los_Angeles\"  #"));
+
+    for dir in [drive, downloads] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn colab_notebook_keeps_an_empty_selection_and_rejects_odd_settings() {
+    let root = temp_dir("plan_empty");
+    let payload: ExportColabPayload = serde_json::from_value(serde_json::json!({
+        "project": "甲",
+        "timeZone": "UTC\"; import os",
+        "plan": { "videoFilenames": [], "transition": "x\"]", "aspectRatio": "4:3" }
+    }))
+    .unwrap();
+
+    let resp = handle_export_colab_notebook(&root, DriveState::Disabled, &[], payload);
+    assert!(resp.ok, "{}", resp.message);
+    assert!(resp.message.contains("没有选中任何视频"), "{}", resp.message);
+    let plan = exported_plan(&root);
+    assert_eq!(plan["videos"], serde_json::json!([]));
+    assert!(plan["bgm"].is_null());
+    assert!(exported_source_line(&root, "TIME_ZONE = ").starts_with("TIME_ZONE = \"\"  #"));
+    assert!(exported_source_line(&root, "TRANSITION = ").starts_with("TRANSITION = \"fade\"  #"));
+    assert!(exported_source_line(&root, "ASPECT_RATIO = ").starts_with("ASPECT_RATIO = \"original\"  #"));
+
+    // 没有计划时保留模板默认值，笔记本回到合成目录内全部视频
+    let resp = handle_export_colab_notebook(&root, DriveState::Disabled, &[], ExportColabPayload::default());
+    assert_eq!(resp.data.unwrap()["planApplied"], false);
+    assert!(exported_source_line(&root, "WORKBENCH_PLAN_JSON = ").starts_with("WORKBENCH_PLAN_JSON = \"\"  #"));
+    let _ = fs::remove_dir_all(root);
 }

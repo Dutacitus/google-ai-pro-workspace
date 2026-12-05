@@ -1,9 +1,8 @@
-use crate::backfill::{backfill_to_drive, locate_local_media};
+use crate::backfill::backfill_to_drive;
 use crate::protocol::{
     ArchiveFileEntry, ArchivePayload, DeleteArchivePayload, ExportColabPayload,
     ListArchivesPayload, NativeResponse, OpenArchiveDirPayload, ReadArchivePayload,
-    SetStorageSettingsPayload, StorageStatusResponse, COLAB_NOTEBOOK_TEMPLATE,
-    MAX_READ_PREVIEW_BYTES,
+    SetStorageSettingsPayload, StorageStatusResponse, MAX_READ_PREVIEW_BYTES,
 };
 use crate::util::{
     DriveState, atomic_write_bytes, detect_google_drive_mount, file_mtime_secs, find_ffmpeg_bin,
@@ -313,97 +312,4 @@ pub(crate) fn handle_backfill_drive(
         message,
         data: serde_json::to_value(report).ok(),
     }
-}
-
-pub(crate) fn handle_export_colab_notebook(
-    archive_root: &Path,
-    drive: DriveState,
-    local_roots: &[PathBuf],
-    payload: ExportColabPayload,
-) -> NativeResponse {
-    if let Err(e) = fs::create_dir_all(archive_root) {
-        return NativeResponse::err(format!("创建目录失败: {}", e));
-    }
-    let filename = "GoogleAIWorkspace_Composer.ipynb";
-    let target = archive_root.join(filename);
-
-    let content_to_write =
-        if let Some(proj) = payload.project.as_deref().and_then(sanitize_project) {
-            if let Ok(mut nb) = serde_json::from_str::<serde_json::Value>(COLAB_NOTEBOOK_TEMPLATE) {
-                if let Some(cells) = nb.get_mut("cells").and_then(|c| c.as_array_mut()) {
-                    for cell in cells {
-                        if let Some(lines) = cell.get_mut("source").and_then(|s| s.as_array_mut()) {
-                            for line in lines {
-                                if let Some(s) = line
-                                    .as_str()
-                                    .filter(|s| s.contains("PROJECT_NAME = \"默认项目\""))
-                                {
-                                    let safe_py_proj = proj.replace(['\\', '"'], "_");
-                                    *line = serde_json::Value::String(s.replace(
-                                        "PROJECT_NAME = \"默认项目\"",
-                                        &format!("PROJECT_NAME = \"{}\"", safe_py_proj),
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                }
-                serde_json::to_string_pretty(&nb)
-                    .unwrap_or_else(|_| COLAB_NOTEBOOK_TEMPLATE.to_string())
-            } else {
-                COLAB_NOTEBOOK_TEMPLATE.to_string()
-            }
-        } else {
-            COLAB_NOTEBOOK_TEMPLATE.to_string()
-        };
-
-    if let Err(e) = atomic_write_bytes(&target, content_to_write.as_bytes()) {
-        return NativeResponse::err(format!("导出 Colab 模板失败: {}", e));
-    }
-    let project = payload.project.as_deref().and_then(sanitize_project);
-    let mut data = serde_json::json!({
-        "filename": filename,
-        "path": target.display().to_string(),
-        "activeDir": archive_root.display().to_string(),
-        "driveReady": drive == DriveState::Ready
-    });
-    let message = match drive.unavailable_reason() {
-        None => {
-            let report = project
-                .as_deref()
-                .map(|p| backfill_to_drive(local_roots, archive_root, Some(p)))
-                .unwrap_or_default();
-            let mut message = "笔记本已写入云盘 GoogleAIWorkspace".to_string();
-            if report.copied > 0 {
-                message.push_str(&format!("，补传素材 {} 个", report.copied));
-            }
-            if report.failed > 0 {
-                message.push_str(&format!("，{} 个补传失败", report.failed));
-            }
-            message.push_str("；请在 Google 云盘中用 Colab 打开它");
-            data["backfill"] = serde_json::to_value(report).unwrap_or_default();
-            message
-        }
-        Some(reason) => {
-            let (count, dir) = project
-                .as_deref()
-                .map(|p| locate_local_media(local_roots, p))
-                .unwrap_or((0, None));
-            let mut message = format!(
-                "{}：请在 Colab「文件 → 上传笔记本」选择刚定位的 {}",
-                reason, filename
-            );
-            if let Some(dir) = dir {
-                message.push_str(&format!(
-                    "，运行第 1 步时上传素材（本机 {} 个，位于 {}）",
-                    count,
-                    dir.display()
-                ));
-                data["localMediaDir"] = serde_json::Value::String(dir.display().to_string());
-            }
-            data["localMediaCount"] = serde_json::json!(count);
-            message
-        }
-    };
-    NativeResponse::ok_with_data(message, data)
 }

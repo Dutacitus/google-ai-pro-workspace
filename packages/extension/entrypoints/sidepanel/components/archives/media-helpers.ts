@@ -73,6 +73,27 @@ export interface SubtitlePreviewSegment {
   text: string;
 }
 
+/** 本机合成与 Colab 笔记本共用的合成设置 */
+export function buildComposeOptions(input: {
+  audioFilename: string;
+  voiceoverFilename: string;
+  subtitleText: string;
+  transition: TransitionOption;
+  crossfadeSec: number;
+  bgmVolumePct: number;
+  aspectRatio: AspectRatioOption;
+}) {
+  return {
+    audioFilename: input.audioFilename || undefined,
+    voiceoverFilename: input.voiceoverFilename || undefined,
+    subtitleText: input.subtitleText.trim() || undefined,
+    crossfadeSec: input.transition === 'none' ? 0 : input.crossfadeSec,
+    bgmVolume: input.bgmVolumePct / 100,
+    transition: input.transition,
+    aspectRatio: input.aspectRatio
+  };
+}
+
 export const isLikelyVoiceover = (filename: string) =>
   filename.startsWith('aistudio-') || filename.startsWith('notebooklm-');
 
