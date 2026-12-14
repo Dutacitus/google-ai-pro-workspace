@@ -118,4 +118,34 @@ describe('MediaComposerPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /全部恢复/ }));
     expect(props.onRestoreHiddenMedia).toHaveBeenCalled();
   });
+
+  it('supports per-clip mute toggle, BGM ducking checkbox, and contact sheet frame inspection', () => {
+    const onGenerateContactSheet = vi.fn();
+    const props = createProps({ onGenerateContactSheet });
+    render(<MediaComposerPanel {...props} />);
+
+    // Toggle mute on a.mp4
+    fireEvent.click(screen.getByRole('button', { name: '静音片段 a.mp4' }));
+    expect(screen.getByRole('button', { name: '取消静音 a.mp4' })).toBeTruthy();
+
+    // Enable BGM sidechain ducking
+    fireEvent.click(screen.getByRole('checkbox', { name: 'BGM 闪避' }));
+
+    // Trigger 12-frame contact sheet inspection on b.mp4
+    fireEvent.click(screen.getByRole('button', { name: '抽帧检视 b.mp4' }));
+    expect(onGenerateContactSheet).toHaveBeenCalledWith('默认项目', 'b.mp4', {
+      cols: 4,
+      rows: 3,
+      editable: true
+    });
+
+    fireEvent.click(composeButton());
+    expect(props.onComposeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        videoFilenames: ['a.mp4', 'b.mp4'],
+        mutedVideos: ['a.mp4'],
+        duckBgm: true
+      })
+    );
+  });
 });

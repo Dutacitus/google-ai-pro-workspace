@@ -1,5 +1,5 @@
 import React from 'react';
-import { ProjectMediaEntry } from '@workspace/shared';
+import { ClipTrimRange, ProjectMediaEntry } from '@workspace/shared';
 import { formatMediaDetails, moveNameInList, toggleNameInSet } from '../media-helpers';
 
 interface SortableMediaListProps {
@@ -10,9 +10,21 @@ interface SortableMediaListProps {
   setOrder: React.Dispatch<React.SetStateAction<string[]>>;
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>;
   previewTitle: string;
+  isWorking?: boolean;
+  clipTrims?: Record<string, ClipTrimRange>;
+  mutedVideos?: Set<string>;
+  onToggleMute?: (filename: string) => void;
+  onInspectFrames?: (filename: string) => void;
   onOpenArchiveFile: (project: string, filename: string) => void;
   onRevealArchiveFile: (project: string, filename: string) => void;
   onHideMedia: (project: string, filename: string) => void;
+}
+
+function formatTrimBadge(trim?: ClipTrimRange): string | null {
+  if (!trim || (trim.startSec === undefined && trim.endSec === undefined)) return null;
+  const startText = trim.startSec !== undefined ? trim.startSec.toFixed(1) : '0';
+  const endText = trim.endSec !== undefined ? `${trim.endSec.toFixed(1)}s` : '尾';
+  return `✂ ${startText}-${endText}`;
 }
 
 export function SortableMediaList({
@@ -23,6 +35,11 @@ export function SortableMediaList({
   setOrder,
   setSelected,
   previewTitle,
+  isWorking = false,
+  clipTrims,
+  mutedVideos,
+  onToggleMute,
+  onInspectFrames,
   onOpenArchiveFile,
   onRevealArchiveFile,
   onHideMedia
@@ -31,6 +48,8 @@ export function SortableMediaList({
     <div style={{ maxHeight: 150, overflowY: 'auto', marginBottom: 7 }}>
       {names.map((name, idx) => {
         const entry = metaMap.get(name);
+        const trimBadge = entry?.kind === 'video' ? formatTrimBadge(clipTrims?.[name]) : null;
+        const isMuted = Boolean(mutedVideos?.has(name));
         return (
           <div key={name} className="media-composer-row">
             <label>
@@ -47,8 +66,37 @@ export function SortableMediaList({
                   {formatMediaDetails(entry)}
                 </span>
               )}
+              {trimBadge && (
+                <span className="trim-badge" title="已设定该片段裁剪入出点">
+                  {trimBadge}
+                </span>
+              )}
             </label>
             <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+              {entry?.kind === 'video' && onInspectFrames && (
+                <button
+                  type="button"
+                  aria-label={`抽帧检视 ${name}`}
+                  disabled={isWorking}
+                  onClick={() => onInspectFrames(name)}
+                  className="sp-btn sp-btn-ghost sp-btn-icon"
+                  title="抽取 12 帧接触表并裁剪入出点"
+                >
+                  🎞
+                </button>
+              )}
+              {entry?.kind === 'video' && onToggleMute && (
+                <button
+                  type="button"
+                  aria-pressed={isMuted}
+                  aria-label={isMuted ? `取消静音 ${name}` : `静音片段 ${name}`}
+                  onClick={() => onToggleMute(name)}
+                  className={`sp-btn sp-btn-ghost sp-btn-icon${isMuted ? ' is-muted' : ''}`}
+                  title={isMuted ? '当前已静音该片段原声（点击恢复）' : '保留原声（点击静音本片段）'}
+                >
+                  {isMuted ? '🔇' : '🔊'}
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={`${previewTitle} ${name}`}

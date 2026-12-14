@@ -39,6 +39,7 @@ export function SettingsPane({
       allTools={allTools}
       extensionVersion={extensionVersion}
       compatReport={toolsHook.compatReport}
+      nativeDoctorReport={toolsHook.nativeDoctorReport}
       lowCreditThreshold={preferences.lowCreditThreshold}
       autoOrganizeDownloads={preferences.autoOrganizeDownloads}
       autoSubmitOnDispatch={preferences.autoSubmitOnDispatch}
@@ -65,8 +66,10 @@ export function SettingsPane({
       onBackfillDrive={() => void archiveHook.handleBackfillDrive()}
       onOpenChromeUrl={onOpenChromeUrl}
       onDiagnoseActiveTab={toolsHook.handleDiagnoseActiveTab}
+      onRunFullDoctor={() => void toolsHook.handleRunFullDoctor()}
       onReloadExtension={onReloadExtension}
       onCopyCompatReport={toolsHook.handleCopyCompatReport}
+      onCopySanitizedDoctorPack={() => void toolsHook.handleCopySanitizedDoctorPack()}
       onExportBackup={toolsHook.handleExportBackup}
       onImportBackup={toolsHook.handleImportBackup}
       onImportRejected={(reason) => showToast(reason, true)}

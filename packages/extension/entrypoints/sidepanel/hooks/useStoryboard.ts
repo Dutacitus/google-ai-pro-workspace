@@ -4,14 +4,17 @@ import {
   buildContinuityPolishPrompt,
   inferQueueTargetForParts,
   markStoryboardSent,
+  NativeActionResult,
   QueueTargetTool,
   resetStoryboardItem,
   splitStoryboardItems,
+  StoryboardInboxBatch,
   StoryboardItem,
   StoryboardPart,
   TemplateBrief,
   ToolId
 } from '@workspace/shared';
+import { sendExtMessage } from '../lib/ext-message';
 
 interface UseStoryboardOptions {
   currentProjectRef: React.MutableRefObject<string>;
@@ -23,7 +26,7 @@ interface UseStoryboardOptions {
     targetToolId: ToolId,
     text: string,
     opts?: { markStoryboardId?: string; autoSubmit?: boolean }
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   showToast: (msg: string, isError?: boolean, action?: { label: string; onClick: () => void }) => void;
 }
 
@@ -242,12 +245,29 @@ export function useStoryboard({
 
   const handleToggleStoryboardKind = useCallback(
     (id: string) => {
-      patchItem(id, ({ id: itemId, text, kind }) => ({
+      patchItem(id, ({ id: itemId, text, kind, repeatCount }) => ({
         id: itemId,
         text,
         done: false,
-        ...(kind === 'music' ? {} : { kind: 'music' as const })
+        ...(kind === 'music' ? {} : { kind: 'music' as const }),
+        ...(repeatCount === 2 || repeatCount === 3 ? { repeatCount } : {})
       }));
+    },
+    [patchItem]
+  );
+
+  const handleCycleStoryboardRepeat = useCallback(
+    (id: string) => {
+      patchItem(id, (item) => {
+        const cur = item.repeatCount === 2 ? 2 : item.repeatCount === 3 ? 3 : 1;
+        const nextRepeat: 1 | 2 | 3 = cur === 1 ? 2 : cur === 2 ? 3 : 1;
+        if (nextRepeat === 1) {
+          const rest = { ...item };
+          delete rest.repeatCount;
+          return rest;
+        }
+        return { ...item, repeatCount: nextRepeat };
+      });
     },
     [patchItem]
   );
@@ -353,6 +373,71 @@ export function useStoryboard({
     [templateBriefRef, setDraft, dispatchTextTo]
   );
 
+  /** 从 Native Host 的外部 MCP 分镜收件箱拉取推送任务并合并到对应项目队列 */
+  const pullStoryboardInbox = useCallback(
+    async (silent = true): Promise<number> => {
+      if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') {
+        return 0;
+      }
+      try {
+        const res = await sendExtMessage<
+          NativeActionResult<{ batches?: StoryboardInboxBatch[] }>
+        >({ type: 'NATIVE_PULL_STORYBOARD_INBOX' }, 8000);
+        const batches = res.ok && Array.isArray(res.data?.batches) ? res.data.batches : [];
+        if (batches.length === 0) {
+          if (!silent) {
+            showToast(res.ok ? '外部 MCP 收件箱暂无新分镜' : res.message, !res.ok);
+          }
+          return 0;
+        }
+
+        const nextMap: Record<string, StoryboardItem[]> = { ...storyboardByProjectRef.current };
+        let totalItems = 0;
+        const touchedProjects = new Set<string>();
+
+        for (const batch of batches) {
+          const targetProj = batch.project?.trim() || currentProjectRef.current || '默认项目';
+          touchedProjects.add(targetProj);
+          const mapped: StoryboardItem[] = batch.items.map((item, idx) => ({
+            id: `inbox-${batch.id}-${idx}`,
+            text: item.text,
+            done: false,
+            ...(item.kind === 'music' ? { kind: 'music' as const } : {}),
+            ...(item.repeatCount === 2 || item.repeatCount === 3
+              ? { repeatCount: item.repeatCount }
+              : {})
+          }));
+          totalItems += mapped.length;
+          const prevList = nextMap[targetProj] ?? [];
+          nextMap[targetProj] = batch.mode === 'replace' ? mapped : [...prevList, ...mapped];
+        }
+
+        storyboardByProjectRef.current = nextMap;
+        setStoryboardByProject(nextMap);
+        const curProj = currentProjectRef.current;
+        const storageUpdates: Record<string, unknown> = { storyboardByProject: nextMap };
+        if (touchedProjects.has(curProj)) {
+          const curItems = nextMap[curProj] ?? [];
+          setStoryboardItems(curItems);
+          storageUpdates.storyboardItems = curItems;
+          if (curItems.length > 0 && !queueTargetByProjectRef.current[curProj]) {
+            persistQueueTargetForProject(curProj, inferQueueTargetForParts(curItems));
+          }
+        }
+        chrome.storage.local.set(storageUpdates);
+
+        if (totalItems > 0) {
+          showToast(`已从外部收件箱同步 ${totalItems} 条分镜（${batches.length} 批）`);
+        }
+        return totalItems;
+      } catch {
+        if (!silent) showToast('读取外部分镜收件箱失败', true);
+        return 0;
+      }
+    },
+    [currentProjectRef, persistQueueTargetForProject, showToast]
+  );
+
   return {
     storyboardItems,
     storyboardByProject,
@@ -366,6 +451,7 @@ export function useStoryboard({
     splitDraftIntoStoryboard,
     handleToggleStoryboardDone,
     handleToggleStoryboardKind,
+    handleCycleStoryboardRepeat,
     handleUnlinkStoryboardDownload,
     handleUpdateStoryboardItem,
     handleMoveStoryboardItem,
@@ -374,6 +460,7 @@ export function useStoryboard({
     handleRemoveStoryboardItem,
     handleClearCompletedStoryboard,
     handlePolishQueueContinuity,
-    handleGenerateBridgeShot
+    handleGenerateBridgeShot,
+    pullStoryboardInbox
   };
 }

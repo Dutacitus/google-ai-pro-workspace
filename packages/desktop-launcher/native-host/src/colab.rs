@@ -28,6 +28,8 @@ struct PlanFiles {
     videos: Vec<String>,
     voiceover: Option<String>,
     bgm: Option<String>,
+    clip_trims: serde_json::Map<String, Value>,
+    muted_videos: Vec<String>,
     unresolved: usize,
 }
 
@@ -39,7 +41,16 @@ fn resolve_plan_files(plan: &ColabPlanPayload, resolve: impl Fn(&str) -> Option<
             name.to_string()
         })
     };
-    let videos = plan.video_filenames.iter().map(|n| map(n)).collect();
+    let mut resolved_by_orig = std::collections::HashMap::new();
+    let videos: Vec<String> = plan
+        .video_filenames
+        .iter()
+        .map(|n| {
+            let r = map(n);
+            resolved_by_orig.insert(n.as_str(), r.clone());
+            r
+        })
+        .collect();
     let mut optional = |name: &Option<String>| {
         name.as_deref()
             .filter(|n| !n.trim().is_empty())
@@ -47,10 +58,36 @@ fn resolve_plan_files(plan: &ColabPlanPayload, resolve: impl Fn(&str) -> Option<
     };
     let voiceover = optional(&plan.voiceover_filename);
     let bgm = optional(&plan.audio_filename);
+
+    let mut clip_trims = serde_json::Map::new();
+    for (orig, range) in &plan.clip_trims {
+        let key = resolved_by_orig
+            .get(orig.as_str())
+            .cloned()
+            .or_else(|| resolve(orig))
+            .unwrap_or_else(|| orig.clone());
+        if range.start_sec.is_some() || range.end_sec.is_some() {
+            clip_trims.insert(key, serde_json::json!(range));
+        }
+    }
+    let muted_videos: Vec<String> = plan
+        .muted_videos
+        .iter()
+        .map(|orig| {
+            resolved_by_orig
+                .get(orig.as_str())
+                .cloned()
+                .or_else(|| resolve(orig))
+                .unwrap_or_else(|| orig.clone())
+        })
+        .collect();
+
     PlanFiles {
         videos,
         voiceover,
         bgm,
+        clip_trims,
+        muted_videos,
         unresolved,
     }
 }
@@ -99,6 +136,9 @@ fn plan_value(project: &str, plan: &ColabPlanPayload, files: &PlanFiles) -> Valu
         "transition": normalize_transition(plan.transition.as_deref()),
         "aspectRatio": aspect,
         "subtitleText": plan.subtitle_text.as_deref().map(str::trim).unwrap_or(""),
+        "clipTrims": files.clip_trims,
+        "mutedVideos": files.muted_videos,
+        "duckBgm": plan.duck_bgm.unwrap_or(false),
     })
 }
 

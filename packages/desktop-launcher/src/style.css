@@ -405,3 +405,132 @@ input:focus-visible {
   font-size: 11px;
   padding: 3px 0;
 }
+
+.dl-badge-err {
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px solid var(--red-border);
+}
+
+.dl-doctor-card {
+  margin-bottom: 10px;
+}
+
+.dl-doctor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.dl-doctor-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dl-doctor-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.dl-doctor-badges {
+  display: flex;
+  gap: 4px;
+}
+
+.dl-doctor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+
+.dl-doctor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dl-doctor-row {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.dl-doctor-row.is-error {
+  border-color: var(--red-border);
+}
+
+.dl-doctor-row.is-warn {
+  border-color: var(--amber-border);
+}
+
+.dl-doctor-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.dl-doctor-pill {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.dl-doctor-pill.is-ok {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.dl-doctor-pill.is-warn {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.dl-doctor-pill.is-error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.dl-doctor-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dl-doctor-summary {
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.dl-doctor-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--amber);
+}
+
+.dl-doctor-log-box,
+.dl-mcp-pre {
+  margin: 6px 0 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

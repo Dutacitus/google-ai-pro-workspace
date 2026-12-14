@@ -14,6 +14,7 @@ import {
 import { ExtensionIdentity, isMessageAllowed, sanitizeQuotaState } from './message-guard';
 import { cancelActiveCompose, forwardNativeMessage, startStreamingCompose } from './native-bridge';
 import {
+  checkToolPageHealth,
   dispatchPromptToTool,
   findExistingToolTab,
   openOrFocusTool,
@@ -47,7 +48,10 @@ const NATIVE_FORWARD_ACTIONS: Partial<Record<ExtensionMessage['type'], string>> 
   NATIVE_EXPORT_COLAB_NOTEBOOK: 'EXPORT_COLAB_NOTEBOOK',
   NATIVE_BACKFILL_DRIVE: 'BACKFILL_DRIVE',
   NATIVE_SAVE_COLAB_PLAN: 'SAVE_COLAB_PLAN',
-  NATIVE_GET_COLAB_STATUS: 'GET_COLAB_STATUS'
+  NATIVE_GET_COLAB_STATUS: 'GET_COLAB_STATUS',
+  NATIVE_GET_DOCTOR_REPORT: 'GET_DOCTOR_REPORT',
+  NATIVE_PULL_STORYBOARD_INBOX: 'PULL_STORYBOARD_INBOX',
+  NATIVE_GENERATE_CONTACT_SHEET: 'GENERATE_CONTACT_SHEET'
 };
 
 export interface MessageRouterDeps {
@@ -357,6 +361,12 @@ export function createRuntimeMessageListener(deps: MessageRouterDeps) {
         return respondWith(refreshAllQuotas(), sendResponse, '刷新额度');
       case 'DIAGNOSE_ACTIVE_TAB':
         return respondWith(diagnoseActiveTab(), sendResponse, '页面诊断');
+      case 'CHECK_PAGE_HEALTH':
+        return respondWith(
+          checkToolPageHealth(msg.payload?.targetToolId, getTools),
+          sendResponse,
+          '页面健康检查'
+        );
       case 'GRAB_LATEST_RESPONSE':
         return respondWith(grabFromActiveTab('EXTRACT_LATEST_RESPONSE'), sendResponse, '提取');
       case 'GRAB_PAGE_SELECTION':

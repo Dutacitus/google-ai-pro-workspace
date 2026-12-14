@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMediaEntry } from '@workspace/shared';
 import {
+  buildComposeOptions,
   buildImageTimelineSummary,
   buildVideoTimelineSummary,
   normalizeSubtitleLines,
@@ -107,5 +108,60 @@ describe('media-helpers timeline, subtitle preview, and presets', () => {
       bgmVolumePct: 35,
       isCustom: true
     });
+  });
+
+  it('uses clipTrims in buildVideoTimelineSummary and propagates duckBgm in buildComposeOptions', () => {
+    const metaMap = new Map<string, ProjectMediaEntry>([
+      [
+        'clip1.mp4',
+        {
+          filename: 'clip1.mp4',
+          kind: 'video',
+          path: '/tmp/clip1.mp4',
+          sizeBytes: 100,
+          updatedAt: 1,
+          source: 'workspace',
+          durationSec: 6
+        }
+      ],
+      [
+        'clip2.mp4',
+        {
+          filename: 'clip2.mp4',
+          kind: 'video',
+          path: '/tmp/clip2.mp4',
+          sizeBytes: 100,
+          updatedAt: 2,
+          source: 'workspace',
+          durationSec: 6
+        }
+      ]
+    ]);
+
+    const summary = buildVideoTimelineSummary(
+      ['clip1.mp4', 'clip2.mp4'],
+      metaMap,
+      'none',
+      0,
+      undefined,
+      undefined,
+      { 'clip1.mp4': { startSec: 1.0, endSec: 3.5 } }
+    );
+    expect(summary).not.toBeNull();
+    expect(summary?.segments[0].durationSec).toBeCloseTo(2.5, 2);
+    expect(summary?.segments[1].durationSec).toBeCloseTo(6, 2);
+    expect(summary?.totalDurationSec).toBeCloseTo(8.5, 2);
+
+    const opts = buildComposeOptions({
+      audioFilename: 'bgm.mp3',
+      voiceoverFilename: '',
+      subtitleText: '',
+      transition: 'fade',
+      crossfadeSec: 0.6,
+      bgmVolumePct: 40,
+      aspectRatio: '16:9',
+      duckBgm: true
+    });
+    expect(opts.duckBgm).toBe(true);
   });
 });

@@ -71,6 +71,42 @@ export interface RuntimeStatus {
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 
+export type DoctorCheckStatus = 'ok' | 'warn' | 'error';
+
+export interface DoctorCheckItem {
+  id: string;
+  label: string;
+  status: DoctorCheckStatus;
+  summary: string;
+  fixHint?: string;
+}
+
+export interface DoctorSummary {
+  okCount: number;
+  warnCount: number;
+  errorCount: number;
+}
+
+export interface DoctorReport {
+  checkedAt: number;
+  os: string;
+  arch: string;
+  nativeHostVersion: string;
+  nativeHostPath: string;
+  checks: DoctorCheckItem[];
+  summary: DoctorSummary;
+  recentLogs: string[];
+  markdownReport: string;
+}
+
+export interface McpConfigSnippet {
+  command: string;
+  args: string[];
+  binaryExists: boolean;
+  jsonSnippet: string;
+  note: string;
+}
+
 export const TOOL_LABELS: Record<string, string> = {
   gemini: 'Gemini',
   notebooklm: 'NotebookLM',

@@ -76,7 +76,7 @@ interface UseTemplateBriefsOptions {
     targetToolId: ToolId,
     text: string,
     opts?: { markStoryboardId?: string; autoSubmit?: boolean }
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   showToast: (msg: string, isError?: boolean, action?: { label: string; onClick: () => void }) => void;
 }
 

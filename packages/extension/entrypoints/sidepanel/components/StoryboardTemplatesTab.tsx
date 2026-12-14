@@ -32,6 +32,7 @@ import { CreativeBriefPanel } from './storyboard/CreativeBriefPanel';
 import { StoryboardQueueSection } from './storyboard/StoryboardQueueSection';
 import { RenderedTemplateItem, TemplateCard } from './storyboard/TemplateCard';
 import { TemplateFormFields } from './storyboard/TemplateFormFields';
+import type { BatchQueueRunnerController } from '../hooks/useBatchQueueRunner';
 
 interface StoryboardTemplatesTabProps {
   draft: string;
@@ -47,6 +48,8 @@ interface StoryboardTemplatesTabProps {
   tools: ToolConfig[];
   autoSubmitOnDispatch: boolean;
   isWorking: boolean;
+  batchRunner?: BatchQueueRunnerController;
+  onPullStoryboardInbox?: () => void;
   onDirectPromptLangChange?: (lang: DirectPromptLang) => void;
   onUpdateTemplateBrief: (patch: Partial<TemplateBrief>) => void;
   onBriefBlur?: () => void;
@@ -76,6 +79,7 @@ interface StoryboardTemplatesTabProps {
   onRemoveStoryboardItem: (id: string) => void;
   onClearCompletedStoryboard: () => void;
   onToggleStoryboardKind?: (id: string) => void;
+  onCycleStoryboardRepeat?: (id: string) => void;
   onUnlinkStoryboardDownload?: (id: string) => void;
   onGrabAndSplit?: () => void;
   onDispatchTextTo: (
@@ -122,6 +126,8 @@ export function StoryboardTemplatesTab({
   tools,
   autoSubmitOnDispatch,
   isWorking,
+  batchRunner,
+  onPullStoryboardInbox,
   onDirectPromptLangChange,
   onUpdateTemplateBrief,
   onBriefBlur,
@@ -147,6 +153,7 @@ export function StoryboardTemplatesTab({
   onRemoveStoryboardItem,
   onClearCompletedStoryboard,
   onToggleStoryboardKind,
+  onCycleStoryboardRepeat,
   onUnlinkStoryboardDownload,
   onGrabAndSplit,
   onDispatchTextTo,
@@ -388,6 +395,8 @@ export function StoryboardTemplatesTab({
         queueTargetTool={queueTargetTool}
         autoSubmitOnDispatch={autoSubmitOnDispatch}
         isWorking={isWorking}
+        batchRunner={batchRunner}
+        onPullStoryboardInbox={onPullStoryboardInbox}
         onQueueTargetToolChange={onQueueTargetToolChange}
         onSplitFromDraft={onSplitFromDraft}
         onPolishQueueContinuity={onPolishQueueContinuity}
@@ -400,6 +409,7 @@ export function StoryboardTemplatesTab({
         onRemoveStoryboardItem={onRemoveStoryboardItem}
         onClearCompletedStoryboard={onClearCompletedStoryboard}
         onToggleStoryboardKind={onToggleStoryboardKind}
+        onCycleStoryboardRepeat={onCycleStoryboardRepeat}
         onUnlinkStoryboardDownload={onUnlinkStoryboardDownload}
         onGrabAndSplit={onGrabAndSplit}
         onDispatchTextTo={onDispatchTextTo}

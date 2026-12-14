@@ -2,7 +2,7 @@ use super::*;
 use crate::compose::{
     build_ffmpeg_compose_args, build_ffmpeg_image_compose_args, build_srt_content,
     handle_compose_image_video, handle_compose_project_video, normalize_transition,
-    resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
+    probe_video_meta_opt, resolve_media_in_project, ComposeRenderOptions, VideoClipMeta,
 };
 use crate::archive::handle_backfill_drive;
 use crate::colab::{
@@ -655,6 +655,8 @@ fn build_ffmpeg_args_handles_single_multi_xfade_and_bgm() {
             bgm_volume: 0.45,
             transition: None,
             aspect_ratio: None,
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
     assert!(single_args.contains(&"-an".to_string()));
@@ -685,6 +687,8 @@ fn build_ffmpeg_args_handles_single_multi_xfade_and_bgm() {
             bgm_volume: 0.45,
             transition: None,
             aspect_ratio: None,
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
     let fc_idx = xfade_args
@@ -723,6 +727,8 @@ fn build_ffmpeg_args_handles_single_multi_xfade_and_bgm() {
             bgm_volume: 0.25,
             transition: Some("dissolve"),
             aspect_ratio: Some("9:16"),
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
     let vfc_idx = vertical_args
@@ -765,6 +771,8 @@ fn build_ffmpeg_args_handles_single_multi_xfade_and_bgm() {
             bgm_volume: 0.45,
             transition: Some("smoothleft"),
             aspect_ratio: None,
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
     let svfc_idx = smooth_video_args
@@ -787,6 +795,8 @@ fn build_ffmpeg_args_handles_single_multi_xfade_and_bgm() {
             bgm_volume: 0.45,
             transition: Some("zoomin"),
             aspect_ratio: None,
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
     let sifc_idx = smooth_img_args
@@ -866,6 +876,7 @@ fn compose_video_real_ffmpeg_end_to_end() {
             aspect_ratio: Some("9:16".to_string()),
             subtitle_text: None,
             stream_progress: None,
+            ..Default::default()
         },
     );
     assert!(resp.ok, "{}", resp.message);
@@ -1212,6 +1223,7 @@ fn compose_video_mixed_timebase_xfade_end_to_end() {
             aspect_ratio: Some("16:9".to_string()),
             subtitle_text: None,
             stream_progress: None,
+            ..Default::default()
         },
     );
     assert!(resp.ok, "{}", resp.message);
@@ -1387,6 +1399,7 @@ fn streaming_compose_progress_and_cancel_cleanup() {
             aspect_ratio: Some("original".to_string()),
             subtitle_text: None,
             stream_progress: Some(true),
+            ..Default::default()
         },
         Some(&mut no_cancel),
         Some(&mut capture),
@@ -1410,6 +1423,7 @@ fn streaming_compose_progress_and_cancel_cleanup() {
             aspect_ratio: Some("original".to_string()),
             subtitle_text: None,
             stream_progress: Some(true),
+            ..Default::default()
         },
         Some(&mut immediate_cancel),
         None,
@@ -1534,6 +1548,7 @@ fn compose_subtitles_survive_special_characters_in_path_end_to_end() {
             aspect_ratio: None,
             subtitle_text: Some("第一句\n第二句".to_string()),
             stream_progress: None,
+            ..Default::default()
         },
     );
     assert!(resp.ok, "{}", resp.message);
@@ -1809,4 +1824,360 @@ fn colab_export_links_straight_to_the_synced_notebook() {
 
     let _ = fs::remove_dir_all(drive);
     let _ = fs::remove_dir_all(app);
+}
+
+#[test]
+fn doctor_sanitize_masks_paths_tokens_cookies_and_emails() {
+    let raw = "/Users/demo/Library/Application Support/test Bearer ya29.secret_token_999\nCookie: SID=abc123; raw=xyz\nAIzaSyDemoKey1234567890 ?access_token=xyz123 alice@example.com C:\\Users\\Bob\\Downloads\\file.mp4";
+    let cleaned = crate::doctor::sanitize_diagnostic_text(raw, Some("/Users/demo"));
+    assert!(!cleaned.contains("demo"));
+    assert!(!cleaned.contains("Bob"));
+    assert!(!cleaned.contains("ya29.secret_token_999"));
+    assert!(!cleaned.contains("SID=abc123"));
+    assert!(!cleaned.contains("AIzaSyDemoKey1234567890"));
+    assert!(!cleaned.contains("xyz123"));
+    assert!(!cleaned.contains("alice@example.com"));
+    assert!(cleaned.contains("~/Library"));
+    assert!(cleaned.contains("***@example.com"));
+    assert!(cleaned.contains("C:\\Users\\~"));
+}
+
+#[test]
+fn doctor_report_checks_manifest_logs_and_redacts_output() {
+    let root = temp_dir("doctor");
+    let app_data = root.join("app-data");
+    let logs_dir = app_data.join("logs");
+    let archive = root.join("archive");
+    let home = root.join("Users/alice");
+    let manifest = home.join("Library/Application Support/Google/Chrome/NativeMessagingHosts/ai.workspace.native_host.json");
+    fs::create_dir_all(&logs_dir).unwrap();
+    fs::create_dir_all(&archive).unwrap();
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+
+    fs::write(
+        &manifest,
+        r#"{"name":"ai.workspace.native_host","path":"/tmp/definitely-missing-native-host-bin"}"#,
+    )
+    .unwrap();
+    fs::write(
+        logs_dir.join("native_host.log"),
+        "info: start at /Users/alice/test\nCookie: secret=123\n",
+    )
+    .unwrap();
+
+    let report = crate::doctor::build_doctor_report_in(
+        &app_data,
+        &archive,
+        &home,
+        Some(&manifest),
+        None,
+    );
+
+    assert!(report.summary.error_count >= 1);
+    assert!(report
+        .checks
+        .iter()
+        .any(|c| c.id == "native_host_manifest" && c.status == "error"));
+    assert!(!report.markdown_report.contains("/Users/alice"));
+    assert!(!report.markdown_report.contains("secret=123"));
+    assert_eq!(report.recent_logs.len(), 2);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn storyboard_inbox_push_and_pull_roundtrip_clears_queue() {
+    let root = temp_dir("inbox");
+    fs::create_dir_all(&root).unwrap();
+
+    let empty_err = crate::inbox::push_storyboard_inbox(
+        &root,
+        "Demo",
+        "append",
+        vec![crate::inbox::StoryboardInboxItem {
+            text: "   ".to_string(),
+            kind: None,
+            repeat_count: None,
+        }],
+        None,
+    );
+    assert!(empty_err.is_err());
+
+    let pushed = crate::inbox::push_storyboard_inbox(
+        &root,
+        "Demo Project",
+        "append",
+        vec![
+            crate::inbox::StoryboardInboxItem {
+                text: "镜头1：霓虹雨夜开场".to_string(),
+                kind: None,
+                repeat_count: Some(3),
+            },
+            crate::inbox::StoryboardInboxItem {
+                text: "合成器赛博配乐".to_string(),
+                kind: Some("music".to_string()),
+                repeat_count: None,
+            },
+        ],
+        Some("mcp".to_string()),
+    )
+    .unwrap();
+    assert_eq!(pushed.items.len(), 2);
+    assert_eq!(pushed.items[0].repeat_count, Some(3));
+    assert_eq!(pushed.items[1].kind.as_deref(), Some("music"));
+
+    let pulled = crate::inbox::pull_storyboard_inbox(&root).unwrap();
+    assert_eq!(pulled.len(), 1);
+    assert_eq!(pulled[0].project, "Demo Project");
+    assert_eq!(pulled[0].items.len(), 2);
+
+    let second_pull = crate::inbox::pull_storyboard_inbox(&root).unwrap();
+    assert!(second_pull.is_empty());
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn mcp_server_handles_initialize_list_push_and_doctor() {
+    let root = temp_dir("mcp");
+    let app_data = root.join("app");
+    let archive = root.join("archive");
+    fs::create_dir_all(&app_data).unwrap();
+    fs::create_dir_all(&archive).unwrap();
+
+    let init_resp = crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        &app_data,
+        &archive,
+    )
+    .unwrap();
+    let init_json: serde_json::Value = serde_json::from_str(&init_resp).unwrap();
+    assert_eq!(init_json["result"]["serverInfo"]["name"], "google-ai-workspace");
+
+    // Notification must not produce any response line
+    assert!(crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        &app_data,
+        &archive,
+    )
+    .is_none());
+
+    let list_resp = crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        &app_data,
+        &archive,
+    )
+    .unwrap();
+    let list_json: serde_json::Value = serde_json::from_str(&list_resp).unwrap();
+    assert_eq!(list_json["result"]["tools"].as_array().unwrap().len(), 10);
+
+    let push_resp = crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace_push_storyboard","arguments":{"project":"MCPFilm","mode":"replace","items":[{"text":"第一幕广角推镜","repeatCount":3},{"text":"环境电子配乐","kind":"music"}]}}}"#,
+        &app_data,
+        &archive,
+    )
+    .unwrap();
+    let push_json: serde_json::Value = serde_json::from_str(&push_resp).unwrap();
+    assert!(push_json.get("error").is_none(), "unexpected error: {:?}", push_json);
+
+    let batches = crate::inbox::pull_storyboard_inbox(&app_data).unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].mode, "replace");
+    assert_eq!(batches[0].items.len(), 2);
+    assert_eq!(batches[0].items[0].repeat_count, Some(3));
+
+    let doc_resp = crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"workspace_doctor","arguments":{"format":"json"}}}"#,
+        &app_data,
+        &archive,
+    )
+    .unwrap();
+    let doc_json: serde_json::Value = serde_json::from_str(&doc_resp).unwrap();
+    assert!(doc_json.get("error").is_none());
+    let text = doc_json["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("checks"));
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn generate_contact_sheet_real_ffmpeg_end_to_end() {
+    let Some(ffmpeg) = find_ffmpeg_bin() else {
+        return;
+    };
+
+    let base = temp_dir("contact_sheet");
+    let root = base.join("archive");
+    let dl = base.join("downloads");
+    let proj_dir = root.join("接触表测试");
+    fs::create_dir_all(&proj_dir).unwrap();
+    fs::create_dir_all(&dl).unwrap();
+
+    let clip = proj_dir.join("sample.mp4");
+    let gen = Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=24:duration=2.4",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(gen.status.success());
+
+    let res = crate::compose::handle_generate_contact_sheet(
+        &root,
+        &dl,
+        &base,
+        crate::protocol::GenerateContactSheetPayload {
+            project: "接触表测试".to_string(),
+            filename: "sample.mp4".to_string(),
+            cols: Some(4),
+            rows: Some(3),
+            thumb_width: Some(160),
+        },
+    );
+    assert!(res.ok, "{}", res.message);
+    let data = res.data.unwrap();
+    assert_eq!(data["cols"], 4);
+    assert_eq!(data["rows"], 3);
+    assert_eq!(data["mimeType"], "image/jpeg");
+    assert_eq!(data["frameTimestamps"].as_array().unwrap().len(), 12);
+    assert!(!data["base64"].as_str().unwrap().is_empty());
+    let saved = PathBuf::from(data["savedPath"].as_str().unwrap());
+    assert!(saved.is_file());
+    let raw = fs::read(&saved).unwrap();
+    assert_eq!(&raw[0..2], &[0xFF, 0xD8]); // JPEG SOI
+
+    // Also test workspace_inspect_clip_frames via MCP
+    let mcp_resp = crate::mcp::handle_mcp_request_line(
+        r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"workspace_inspect_clip_frames","arguments":{"project":"接触表测试","filename":"sample.mp4","cols":3,"rows":3}}}"#,
+        &base,
+        &root,
+    )
+    .unwrap();
+    let mcp_json: serde_json::Value = serde_json::from_str(&mcp_resp).unwrap();
+    assert_eq!(mcp_json["result"]["isError"], false);
+    let content = mcp_json["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 2);
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/jpeg");
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn compose_video_trim_mute_and_bgm_ducking_end_to_end() {
+    let Some(ffmpeg) = find_ffmpeg_bin() else {
+        return;
+    };
+    let ffprobe = find_ffprobe_bin();
+
+    let base = temp_dir("trim_mute_duck");
+    let root = base.join("archive");
+    let dl = base.join("downloads");
+    let proj_dir = root.join("精准剪辑");
+    fs::create_dir_all(&proj_dir).unwrap();
+    fs::create_dir_all(&dl).unwrap();
+
+    let clip1 = proj_dir.join("c1.mp4");
+    let clip2 = proj_dir.join("c2.mp4");
+    let bgm = proj_dir.join("bgm.wav");
+
+    let s1 = Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=320x240:d=2.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2.4",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip1)
+        .output()
+        .unwrap();
+    assert!(s1.status.success());
+
+    let s2 = Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=320x240:d=2.0",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=660:duration=2.0",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip2)
+        .output()
+        .unwrap();
+    assert!(s2.status.success());
+
+    let sb = Command::new(&ffmpeg)
+        .args(["-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=4.0"])
+        .arg(&bgm)
+        .output()
+        .unwrap();
+    assert!(sb.status.success());
+
+    let mut trims = HashMap::new();
+    trims.insert(
+        "c1.mp4".to_string(),
+        crate::protocol::ClipTrimRange {
+            start_sec: Some(0.4),
+            end_sec: Some(1.4),
+        },
+    );
+    trims.insert(
+        "c2.mp4".to_string(),
+        crate::protocol::ClipTrimRange {
+            start_sec: Some(0.0),
+            end_sec: Some(1.0),
+        },
+    );
+
+    let resp = handle_compose_project_video(
+        &root,
+        &dl,
+        &base,
+        ComposeVideoPayload {
+            project: "精准剪辑".to_string(),
+            video_filenames: vec!["c1.mp4".to_string(), "c2.mp4".to_string()],
+            voiceover_filename: None,
+            audio_filename: Some("bgm.wav".to_string()),
+            crossfade_sec: Some(0.0),
+            bgm_volume: Some(0.5),
+            transition: Some("none".to_string()),
+            aspect_ratio: Some("9:16".to_string()),
+            subtitle_text: None,
+            clip_trims: trims,
+            muted_videos: vec!["c2.mp4".to_string()],
+            duck_bgm: Some(true),
+            stream_progress: None,
+        },
+    );
+    assert!(resp.ok, "{}", resp.message);
+    let data = resp.data.unwrap();
+    let out_path = PathBuf::from(data["path"].as_str().unwrap());
+    assert!(out_path.is_file());
+    if let Some(meta) = probe_video_meta_opt(ffprobe.as_deref(), &out_path) {
+        // 两个裁剪为 1.0s 的片段硬切拼接 -> 总长约 2.0s（而非未裁剪的 4.4s）
+        assert!(meta.duration > 1.7 && meta.duration < 2.3, "trimmed dur: {}", meta.duration);
+        assert!(meta.has_audio);
+    }
+
+    let _ = fs::remove_dir_all(&base);
 }

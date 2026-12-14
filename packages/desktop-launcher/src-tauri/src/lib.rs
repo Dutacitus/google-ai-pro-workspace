@@ -1,11 +1,13 @@
 mod chrome_prefs;
 mod commands;
+mod doctor;
 mod models;
 mod native_sync;
 mod process;
 mod storage;
 mod tray;
 
+pub use doctor::{DoctorCheckItem, DoctorReport, DoctorSummary, McpConfigSnippet};
 pub use models::{
     AppSettings, DashboardState, GoogleDriveStatus, Profile, ProfileDashboardItem,
     ProfileRuntimeItem, RuntimeStatus,
@@ -13,9 +15,9 @@ pub use models::{
 
 use commands::{
     create_profile, delete_profile, get_dashboard_state, get_extension_dir_path,
-    get_runtime_status, get_settings, launch_workspace, list_profiles, open_archive_dir,
-    open_extension_dir, rename_profile, save_and_bind_extension, update_launcher_preferences,
-    update_storage_settings,
+    get_mcp_config_snippet, get_runtime_status, get_settings, launch_workspace, list_profiles,
+    open_archive_dir, open_extension_dir, rename_profile, run_workspace_doctor,
+    save_and_bind_extension, update_launcher_preferences, update_storage_settings,
 };
 use native_sync::{do_register_native_host, resolve_extension_dir};
 use tray::setup_tray_and_shortcuts;
@@ -55,7 +57,9 @@ pub fn run() {
             get_extension_dir_path,
             open_extension_dir,
             open_archive_dir,
-            launch_workspace
+            launch_workspace,
+            run_workspace_doctor,
+            get_mcp_config_snippet
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -595,5 +599,58 @@ mod tests {
         assert!(missing.contains("chrome://extensions"));
         assert!(missing.contains("/tmp/extension-dist"));
         assert!(!launch_success_message("default-pro", true, dir).contains("chrome://extensions"));
+    }
+
+    #[test]
+    fn launcher_doctor_report_and_mcp_snippet_redact_secrets_and_format_json() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!("gaw-tauri-doctor-{}", nanos));
+        let app_data = base.join("app-data");
+        let logs = app_data.join("logs");
+        let archive = base.join("archive");
+        let home = base.join("Users/bob");
+        let ext_dir = base.join("extension-dist");
+        let manifest = app_data.join("ai.workspace.native_host.json");
+        fs::create_dir_all(&logs).unwrap();
+        fs::create_dir_all(&archive).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&ext_dir).unwrap();
+        fs::write(ext_dir.join("manifest.json"), r#"{"version":"3.1.0"}"#).unwrap();
+        fs::write(
+            logs.join("native_host.log"),
+            "warn: token=secret123 at /Users/bob/project\n",
+        )
+        .unwrap();
+        fs::write(
+            &manifest,
+            r#"{"name":"ai.workspace.native_host","path":"/tmp/nonexistent-bin","allowed_origins":[]}"#,
+        )
+        .unwrap();
+
+        let settings = AppSettings::default();
+        let report = crate::doctor::build_launcher_doctor_report_in(&crate::doctor::DoctorEnvSnapshot {
+            app_data_root: &app_data,
+            archive_root: &archive,
+            home: &home,
+            manifest_path: Some(&manifest),
+            expected_ext_dir: Some(&ext_dir),
+            settings: &settings,
+            chrome_installed: true,
+            ffmpeg_available: false,
+            drive_running: false,
+            fallback_host_bin: None,
+        });
+        assert!(report.summary.error_count >= 1);
+        assert!(!report.markdown_report.contains("/Users/bob"));
+        assert!(!report.markdown_report.contains("secret123"));
+
+        let snippet = crate::doctor::build_mcp_config_snippet(Some(std::path::Path::new("/tmp/native_host")));
+        assert_eq!(snippet.args, vec!["--mcp".to_string()]);
+        assert!(snippet.json_snippet.contains("google-ai-workspace"));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

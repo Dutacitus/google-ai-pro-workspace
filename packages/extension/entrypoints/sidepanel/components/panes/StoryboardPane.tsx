@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { ToolConfig } from '@workspace/shared';
+import type { BatchQueueRunnerController } from '../../hooks/useBatchQueueRunner';
 import type { DispatchTextTo } from '../../hooks/useDispatchText';
 import type { useStoryboard } from '../../hooks/useStoryboard';
 import type { useTemplateBriefs } from '../../hooks/useTemplateBriefs';
@@ -19,6 +20,7 @@ interface StoryboardPaneProps {
   preferences: WorkspacePreferences;
   templateHook: ReturnType<typeof useTemplateBriefs>;
   storyboardHook: ReturnType<typeof useStoryboard>;
+  batchRunner?: BatchQueueRunnerController;
   dispatchTextTo: DispatchTextTo;
   onGrabAndSplit: () => void;
   showToast: (msg: string, isError?: boolean) => void;
@@ -32,6 +34,7 @@ export function StoryboardPane({
   preferences,
   templateHook,
   storyboardHook,
+  batchRunner,
   dispatchTextTo,
   onGrabAndSplit,
   showToast
@@ -51,6 +54,8 @@ export function StoryboardPane({
       tools={tools}
       autoSubmitOnDispatch={preferences.autoSubmitOnDispatch}
       isWorking={isWorking}
+      batchRunner={batchRunner}
+      onPullStoryboardInbox={() => void storyboardHook.pullStoryboardInbox(false)}
       onDirectPromptLangChange={preferences.saveDirectPromptLang}
       onUpdateTemplateBrief={templateHook.handleUpdateTemplateBrief}
       onBriefBlur={templateHook.flushTemplateBriefNow}
@@ -76,6 +81,7 @@ export function StoryboardPane({
       onRemoveStoryboardItem={storyboardHook.handleRemoveStoryboardItem}
       onClearCompletedStoryboard={storyboardHook.handleClearCompletedStoryboard}
       onToggleStoryboardKind={storyboardHook.handleToggleStoryboardKind}
+      onCycleStoryboardRepeat={storyboardHook.handleCycleStoryboardRepeat}
       onUnlinkStoryboardDownload={storyboardHook.handleUnlinkStoryboardDownload}
       onGrabAndSplit={onGrabAndSplit}
       onDispatchTextTo={dispatchTextTo}

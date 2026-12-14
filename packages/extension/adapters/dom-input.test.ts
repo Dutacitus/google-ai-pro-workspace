@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  detectPageAlert,
   diagnoseMissingPromptInput,
   fillPromptInput,
   findBestPromptInput,
   findSubmitButton,
   GENERIC_INPUT_SELECTOR,
   inspectPageCompatibility,
+  inspectPageHealth,
   querySelectorAllDeep,
   submitPromptInput
 } from './dom-input';
@@ -214,5 +216,40 @@ describe('dom-input helpers', () => {
     expect(readyReport.submitButtonSummary).toContain('#flow-send');
     expect(readyReport.candidates.some((c) => c.visible && c.editable)).toBe(true);
     expect(readyReport.candidates.some((c) => !c.visible && c.reason === 'display:none')).toBe(true);
+  });
+
+  it('detectPageAlert detects visible rate-limit/queue-full toasts and ignores prompt inputs or hidden alerts', () => {
+    document.body.innerHTML = `
+      <textarea id="prompt-box">too many requests, queue is full inside prompt text</textarea>
+      <div role="alert" style="display: none;">Quota exceeded</div>
+      <div contenteditable="true" role="textbox">Sign in to continue</div>
+    `;
+    expect(detectPageAlert()).toBeNull();
+
+    document.body.innerHTML = `
+      <textarea id="prompt-box">normal prompt</textarea>
+      <div class="mdc-snackbar" role="status">Too many requests. Please slow down and try again later.</div>
+    `;
+    const alert = detectPageAlert();
+    expect(alert?.kind).toBe('rate_limit');
+    expect(alert?.text).toContain('Too many requests');
+
+    const health = inspectPageHealth({
+      url: 'https://flow.google.com/project/p1',
+      selector: 'textarea'
+    });
+    expect(health.alert?.kind).toBe('rate_limit');
+    expect(health.submitReady).toBe(false);
+
+    document.body.innerHTML = `
+      <div role="alertdialog">Generation queue is full right now.</div>
+    `;
+    expect(detectPageAlert()?.kind).toBe('queue_full');
+
+    const loginHealth = inspectPageHealth({
+      url: 'https://accounts.google.com/v3/signin',
+      selector: 'textarea'
+    });
+    expect(loginHealth.alert?.kind).toBe('login_required');
   });
 });

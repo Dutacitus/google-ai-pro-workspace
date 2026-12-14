@@ -155,6 +155,8 @@ export interface StoryboardItem {
   done: boolean;
   /** 配乐提示词，只发往 Flow Music，不参与分镜衔接 */
   kind?: 'music';
+  /** 高风险交互镜头自动批量抽卡倍率（1–3） */
+  repeatCount?: 1 | 2 | 3;
   sentAt?: number;
   sentTool?: ToolId;
   /** 生成结果下载归集后关联上的素材文件名 */
@@ -230,6 +232,9 @@ export type ColabComposePlan = Pick<
   | 'transition'
   | 'aspectRatio'
   | 'subtitleText'
+  | 'clipTrims'
+  | 'mutedVideos'
+  | 'duckBgm'
 >;
 
 export interface ExportColabNotebookPayload {
@@ -303,6 +308,33 @@ export interface ReadMediaChunkResult {
   done: boolean;
 }
 
+export interface ClipTrimRange {
+  startSec?: number;
+  endSec?: number;
+}
+
+export interface GenerateContactSheetPayload {
+  project: string;
+  filename: string;
+  cols?: number;
+  rows?: number;
+  thumbWidth?: number;
+}
+
+export interface ContactSheetResult {
+  project: string;
+  filename: string;
+  cols: number;
+  rows: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  frameTimestamps: number[];
+  mimeType: string;
+  base64: string;
+  savedPath?: string;
+}
+
 export interface ComposeVideoPayload {
   project: string;
   videoFilenames: string[];
@@ -313,6 +345,9 @@ export interface ComposeVideoPayload {
   transition?: ComposeTransition;
   aspectRatio?: ComposeAspectRatio;
   subtitleText?: string;
+  clipTrims?: Record<string, ClipTrimRange>;
+  mutedVideos?: string[];
+  duckBgm?: boolean;
   streamProgress?: boolean;
 }
 
@@ -368,7 +403,74 @@ export interface CustomToolsState {
   customTools?: ToolConfig[];
 }
 
-export type DispatchFailureCode = 'LOGIN_REQUIRED' | 'NO_INPUT_ON_PAGE' | 'TAB_NOT_READY';
+export type DispatchFailureCode =
+  | 'LOGIN_REQUIRED'
+  | 'NO_INPUT_ON_PAGE'
+  | 'TAB_NOT_READY'
+  | 'RATE_LIMITED'
+  | 'QUEUE_FULL';
+
+export type PageAlertKind = 'rate_limit' | 'queue_full' | 'policy_error' | 'login_required';
+
+export interface PageAlertInfo {
+  kind: PageAlertKind;
+  text: string;
+}
+
+export interface PageHealthStatus {
+  url: string;
+  alert: PageAlertInfo | null;
+  submitReady: boolean;
+}
+
+export interface BatchRunnerConfig {
+  baseDelaySec: number;
+  jitterSec: number;
+  waitForDownload: boolean;
+}
+
+export type DoctorCheckStatus = 'ok' | 'warn' | 'error';
+
+export interface DoctorCheckItem {
+  id: string;
+  label: string;
+  status: DoctorCheckStatus;
+  summary: string;
+  fixHint?: string;
+}
+
+export interface DoctorSummary {
+  okCount: number;
+  warnCount: number;
+  errorCount: number;
+}
+
+export interface DoctorReport {
+  checkedAt: number;
+  os: string;
+  arch: string;
+  nativeHostVersion: string;
+  nativeHostPath: string;
+  checks: DoctorCheckItem[];
+  summary: DoctorSummary;
+  recentLogs: string[];
+  markdownReport: string;
+}
+
+export interface StoryboardInboxItem {
+  text: string;
+  kind?: 'music';
+  repeatCount?: 1 | 2 | 3;
+}
+
+export interface StoryboardInboxBatch {
+  id: string;
+  project: string;
+  mode: 'append' | 'replace';
+  items: StoryboardInboxItem[];
+  source?: string;
+  createdAt: number;
+}
 
 export interface ActionResult {
   ok: boolean;
@@ -430,6 +532,8 @@ export type ExtensionMessage =
   | { type: 'EXTRACT_SELECTION' }
   | { type: 'DIAGNOSE_ACTIVE_TAB' }
   | { type: 'INSPECT_PAGE_COMPAT' }
+  | { type: 'CHECK_PAGE_HEALTH'; payload?: { targetToolId?: ToolId } }
+  | { type: 'INSPECT_PAGE_HEALTH' }
   | { type: 'SYNC_RULES_NOW'; payload?: { url?: string } }
   | { type: 'DISPATCH_PROMPT'; payload: { targetToolId: ToolId; text: string; autoSubmit?: boolean } }
   | { type: 'FILL_PROMPT'; payload: { text: string; autoSubmit?: boolean; waitTimeoutMs?: number } }
@@ -457,4 +561,7 @@ export type ExtensionMessage =
   | { type: 'NATIVE_EXPORT_COLAB_NOTEBOOK'; payload?: ExportColabNotebookPayload }
   | { type: 'NATIVE_BACKFILL_DRIVE'; payload?: { project?: string } }
   | { type: 'NATIVE_SAVE_COLAB_PLAN'; payload: { project: string; plan: ColabComposePlan } }
-  | { type: 'NATIVE_GET_COLAB_STATUS'; payload: { project: string } };
+  | { type: 'NATIVE_GET_COLAB_STATUS'; payload: { project: string } }
+  | { type: 'NATIVE_GENERATE_CONTACT_SHEET'; payload: GenerateContactSheetPayload }
+  | { type: 'NATIVE_GET_DOCTOR_REPORT' }
+  | { type: 'NATIVE_PULL_STORYBOARD_INBOX' };

@@ -4,6 +4,7 @@ import {
   ComposeImageVideoPayload,
   ComposeProgressEvent,
   ComposeVideoPayload,
+  ContactSheetResult,
   ExtensionMessage,
   hideProjectMedia,
   MediaSyncEvent,
@@ -29,6 +30,15 @@ export interface AudioPreviewState {
   url: string;
   mimeType: string;
   loading: boolean;
+}
+
+export interface ContactSheetState {
+  project: string;
+  filename: string;
+  loading: boolean;
+  result: ContactSheetResult | null;
+  error?: string;
+  editable: boolean;
 }
 
 interface UseProjectMediaOptions {
@@ -69,10 +79,12 @@ export function useProjectMedia({
   const [composeProgress, setComposeProgress] = useState<ComposeProgressEvent | null>(null);
   const [audioPreview, setAudioPreview] = useState<AudioPreviewState | null>(null);
   const [isProcessingAudio, setIsProcessingAudio] = useState(false);
+  const [contactSheet, setContactSheet] = useState<ContactSheetState | null>(null);
   /** 当前素材列表属于哪个项目；切换项目后到新列表返回前两者不一致 */
   const [mediaProject, setMediaProject] = useState<string | null>(null);
 
   const mediaReqSeqRef = useRef(0);
+  const contactSheetReqSeqRef = useRef(0);
   const hiddenMediaByProjectRef = useRef(hiddenMediaByProject);
   hiddenMediaByProjectRef.current = hiddenMediaByProject;
   const audioPreviewRef = useRef<AudioPreviewState | null>(null);
@@ -93,6 +105,7 @@ export function useProjectMedia({
     return () => {
       mountedRef.current = false;
       audioLoadSeqRef.current += 1;
+      contactSheetReqSeqRef.current += 1;
       revokeActiveAudioUrl();
     };
   }, [revokeActiveAudioUrl]);
@@ -134,8 +147,10 @@ export function useProjectMedia({
 
   useEffect(() => {
     audioLoadSeqRef.current += 1;
+    contactSheetReqSeqRef.current += 1;
     revokeActiveAudioUrl();
     setAudioPreview(null);
+    setContactSheet(null);
     void refreshProjectMedia(currentProject);
   }, [currentProject, refreshProjectMedia, revokeActiveAudioUrl]);
 
@@ -302,6 +317,44 @@ export function useProjectMedia({
     revokeActiveAudioUrl();
     setAudioPreview(null);
   }, [revokeActiveAudioUrl]);
+
+  const handleCloseContactSheet = useCallback(() => {
+    contactSheetReqSeqRef.current += 1;
+    setContactSheet(null);
+  }, []);
+
+  const handleGenerateContactSheet = useCallback(
+    async (
+      project: string,
+      filename: string,
+      opts?: { cols?: number; rows?: number; editable?: boolean }
+    ) => {
+      const seq = ++contactSheetReqSeqRef.current;
+      const editable = opts?.editable ?? true;
+      setContactSheet({ project, filename, loading: true, result: null, editable });
+      const res = await sendExtMessage<NativeActionResult<ContactSheetResult>>(
+        {
+          type: 'NATIVE_GENERATE_CONTACT_SHEET',
+          payload: {
+            project,
+            filename,
+            cols: opts?.cols ?? 4,
+            rows: opts?.rows ?? 3
+          }
+        },
+        60_000
+      );
+      if (!mountedRef.current || seq !== contactSheetReqSeqRef.current) return;
+      if (!res.ok || !res.data) {
+        const msg = res.message || '抽取视频关键帧接触表失败';
+        setContactSheet({ project, filename, loading: false, result: null, error: msg, editable });
+        showToast(msg, true);
+        return;
+      }
+      setContactSheet({ project, filename, loading: false, result: res.data, editable });
+    },
+    [sendExtMessage, showToast]
+  );
 
   const handleLoadAudioPreview = useCallback(
     async (project: string, filename: string) => {
@@ -494,6 +547,7 @@ export function useProjectMedia({
     composeProgress,
     audioPreview,
     isProcessingAudio,
+    contactSheet,
     refreshProjectMedia,
     hydrateHiddenMedia,
     applyRestoredHiddenMedia,
@@ -501,6 +555,8 @@ export function useProjectMedia({
     handleComposeVideo,
     handleComposeImageVideo,
     handleCancelCompose,
+    handleGenerateContactSheet,
+    handleCloseContactSheet,
     handleLoadAudioPreview,
     handleCloseAudioPreview,
     handleProcessAudio,

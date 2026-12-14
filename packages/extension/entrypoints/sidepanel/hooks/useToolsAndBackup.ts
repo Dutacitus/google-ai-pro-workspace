@@ -4,10 +4,13 @@ import {
   ComposeExportPreset,
   CustomToolsState,
   DirectPromptLang,
+  DoctorReport,
   ExtensionMessage,
+  formatCombinedDoctorMarkdown,
   NativeActionResult,
   PageCompatibilityReport,
   SanitizedBackupUpdates,
+  sanitizeDiagnosticValue,
   sanitizeImportedBackup,
   ThemeMode,
   ToolConfig,
@@ -15,6 +18,8 @@ import {
 } from '@workspace/shared';
 
 interface UseToolsAndBackupOptions {
+  extensionVersion?: string;
+  currentProject?: string;
   allTools: ToolConfig[];
   customToolsState: CustomToolsState;
   setCustomToolsState: (next: CustomToolsState) => void;
@@ -46,6 +51,8 @@ interface UseToolsAndBackupOptions {
 }
 
 export function useToolsAndBackup({
+  extensionVersion = '3.0.0',
+  currentProject = '',
   allTools,
   customToolsState,
   setCustomToolsState,
@@ -74,6 +81,7 @@ export function useToolsAndBackup({
 }: UseToolsAndBackupOptions) {
   const [remoteUrl, setRemoteUrl] = useState('');
   const [compatReport, setCompatReport] = useState<PageCompatibilityReport | null>(null);
+  const [nativeDoctorReport, setNativeDoctorReport] = useState<DoctorReport | null>(null);
   const [pendingImportedRulesUrl, setPendingImportedRulesUrl] = useState<string | null>(null);
 
   const customToolsStateRef = useRef(customToolsState);
@@ -90,9 +98,48 @@ export function useToolsAndBackup({
         type: 'DIAGNOSE_ACTIVE_TAB'
       });
       if (res.data) {
-        setCompatReport(res.data);
+        setCompatReport(sanitizeDiagnosticValue(res.data));
       }
       showToast(res.message, !res.ok);
+    } finally {
+      isWorkingRef.current = false;
+      setIsWorking(false);
+    }
+  }, [isWorkingRef, sendExtMessage, setIsWorking, showToast]);
+
+  const handleRunFullDoctor = useCallback(async () => {
+    if (isWorkingRef.current) return;
+    isWorkingRef.current = true;
+    setIsWorking(true);
+    try {
+      const [tabRes, nativeRes] = await Promise.all([
+        sendExtMessage<NativeActionResult<PageCompatibilityReport>>({
+          type: 'DIAGNOSE_ACTIVE_TAB'
+        }),
+        sendExtMessage<NativeActionResult<DoctorReport>>({
+          type: 'NATIVE_GET_DOCTOR_REPORT'
+        })
+      ]);
+      if (tabRes.data) {
+        setCompatReport(sanitizeDiagnosticValue(tabRes.data));
+      }
+      if (nativeRes.ok && nativeRes.data) {
+        const cleaned = sanitizeDiagnosticValue(nativeRes.data);
+        setNativeDoctorReport(cleaned);
+        if (cleaned.summary.errorCount > 0) {
+          showToast(
+            `全链路体检完成：发现 ${cleaned.summary.errorCount} 项异常、${cleaned.summary.warnCount} 项警告`,
+            true
+          );
+        } else {
+          showToast(
+            `全链路体检完成：${cleaned.summary.okCount} 项正常，${cleaned.summary.warnCount} 项警告`
+          );
+        }
+      } else {
+        setNativeDoctorReport(null);
+        showToast(nativeRes.message || '未连接桌面 Native Host，仅完成网页诊断', true);
+      }
     } finally {
       isWorkingRef.current = false;
       setIsWorking(false);
@@ -234,12 +281,32 @@ export function useToolsAndBackup({
   const handleCopyCompatReport = useCallback(async () => {
     if (!compatReport) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(compatReport, null, 2));
-      showToast('已复制页面诊断报告 JSON');
+      await navigator.clipboard.writeText(
+        JSON.stringify(sanitizeDiagnosticValue(compatReport), null, 2)
+      );
+      showToast('已复制脱敏页面诊断报告 JSON');
     } catch {
       showToast('剪贴板写入失败，请手动复制', true);
     }
   }, [compatReport, showToast]);
+
+  const handleCopySanitizedDoctorPack = useCallback(async () => {
+    if (!compatReport && !nativeDoctorReport) return;
+    try {
+      const enabledCount = allToolsRef.current.filter((t) => t.enabled !== false).length;
+      const md = formatCombinedDoctorMarkdown({
+        extensionVersion,
+        activeProject: currentProject,
+        enabledToolsCount: enabledCount,
+        compatReport,
+        nativeDoctor: nativeDoctorReport
+      });
+      await navigator.clipboard.writeText(md);
+      showToast('已复制脱敏诊断包（Markdown，已自动遮蔽路径/Token/邮箱）');
+    } catch {
+      showToast('剪贴板写入失败，请手动复制', true);
+    }
+  }, [compatReport, currentProject, extensionVersion, nativeDoctorReport, showToast]);
 
   const handleExportBackup = useCallback(() => {
     const templateState = getExportTemplateState();
@@ -365,7 +432,9 @@ export function useToolsAndBackup({
     remoteUrl,
     setRemoteUrl,
     compatReport,
+    nativeDoctorReport,
     handleDiagnoseActiveTab,
+    handleRunFullDoctor,
     handleToggleToolVisibility,
     handleMoveTool,
     handleAddCustomTool,
@@ -375,6 +444,7 @@ export function useToolsAndBackup({
     confirmImportedRulesUrl,
     dismissImportedRulesUrl,
     handleCopyCompatReport,
+    handleCopySanitizedDoctorPack,
     handleExportBackup,
     handleImportBackup
   };

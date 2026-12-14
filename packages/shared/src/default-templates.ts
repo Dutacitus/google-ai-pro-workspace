@@ -457,8 +457,45 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
       '- 写清主光源方向、色彩基调、焦段景深与微细节。\n' +
       '请直接输出最终英文段落，不要附加中文解释、引号、标题或标签前缀。'
   },
+  {
+    id: 'tpl-gemini-tvc-breakdown',
+    name: '爆款 TVC 参考片拆解 + 三层混合替换表',
+    mediaType: 'video',
+    category: 'continuity',
+    outputLang: 'zh',
+    description: '把参考短片结构拆为「静帧锁品牌 + Flow 拍肉片 + 剪辑合片」三层分工与对应 Prompt。',
+    tags: ['TVC拆解', '品牌替身', '三层混合'],
+    targetToolId: 'gemini',
+    content:
+      '请为目标品牌/产品「{{主题}}」规划一套「静帧锁品牌 + Google Flow 拍高张力肉片 + 本机/云端合片」的商业 TVC 分解方案（参考视觉风格：「{{风格}}」{{#画幅}}，画幅 {{画幅}}{{/画幅}}{{#情绪}}，节奏情绪 {{情绪}}{{/情绪}}）：' +
+      '{{#主体}}\n【目标产品真实配料与形态】{{主体}}{{/主体}}' +
+      '{{#场景}}\n【官网视觉调性与环境光影】{{场景}}{{/场景}}' +
+      '{{#避坑}}\n【严禁串味与红线】{{避坑}}{{/避坑}}\n\n' +
+      '请严格按三层分工输出：\n' +
+      '1. 【70% 静帧与排版清单（0 视频积分）】：列出开篇定调图、顶部预留 26% 标题负空间的版式、以及「90° 垂直正俯拍、单颗原料占画宽约 20%、满版铺开」桌面垫图提示词。\n' +
+      '2. 【{{镜头数}} 段纯英文 Google Flow 肉片分镜】：严格只放流体涌浪、微距倾倒或干净交互动作（每条标注建议抽卡倍率 ×1 或 ×3，以及末尾统一追加纯净 ASMR Foley 控音咒语 `strictly NO background music, NO piano, NO voices`）；按 1. 2. 3. ... 单独编号方便拆入工作台队列。\n' +
+      '3. 【一牌一策色彩校验】：禁止生搬硬套 App 标志色，按当季风味与真实配料色盘校对。'
+  },
+  {
+    id: 'tpl-gemini-pre-shoot-audit',
+    name: '开拍前 0 积分独立盲审（防串味与物理穿帮）',
+    mediaType: 'video',
+    category: 'continuity',
+    outputLang: 'zh',
+    description: '在进 Google Flow 烧积分前做一轮独立盲审，拦截错色、干货泡水、纯白撞色与裸手问题。',
+    tags: ['0积分盲审', '防串味', '物理校验'],
+    targetToolId: 'gemini',
+    content:
+      '请先暂停生成，切换到与制作视角完全独立的「商业广告美术总监盲审视角」，逐项审查我为「{{主题}}」准备的分镜文案与参考图设计（预期风格：{{风格}}{{#主体}}，真实产品配料与形态：{{主体}}{{/主体}}{{#场景}}，场景光影：{{场景}}{{/场景}}{{#避坑}}，附加避坑：{{避坑}}{{/避坑}}）：\n\n' +
+      '请只按以下 5 条物理与品牌红线输出「通过 / 需返修项」及改后完整 Prompt：\n' +
+      '1. 真实成分与形态校验：植物/原料形态是否符合实物常识（干态咖啡豆/坚果是否被错放进水里冒泡，实心奶酪是否误用稀牛奶浪）；\n' +
+      '2. 反差底与顶部留白校验：白色/浅色主体是否误配纯白背景（必须配暖砂岩或深摩卡哑光反差底），顶部 26% 是否保持干净供标题落位；\n' +
+      '3. 卫生与构型红线：默认 0 裸手/0 指甲入画（若必需操作必须戴食品级一次性手套且留空隙）；特殊造型烘焙/成品是否标注先行生成高清首帧再图生视频；\n' +
+      '4. 去旧模板残留：排查是否残留上一品牌配色、非目标品类装饰小圆点或跨镜指代词；\n' +
+      '5. 控音后缀核对：需要采集纯净水花/酥脆原声的镜头，末尾是否加上了禁止背景音乐、钢琴与人声的约束。'
+  },
 
-  // 1c. Flow 单镜直发（flow，2 套，默认纯中文直发，支持一键切英文）
+  // 1c. Flow 单镜直发（flow，3 套，默认纯中文直发，支持一键切英文）
   {
     id: 'tpl-flow-cinematic',
     name: 'Flow 电影级一镜到底运镜',
@@ -486,6 +523,20 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
       '4 秒丝滑电影感转场过渡空镜{{#画幅}}（采用{{画幅}}）{{/画幅}}，围绕「{{主题}}」延伸过渡画面{{#场景}}，背景环境为{{场景}}{{/场景}}，视觉风格：{{风格}}{{#情绪}}，情绪基调：{{情绪}}{{/情绪}}。利用虚化前景剪影顺滑掠过镜头，引出流转的光影光束与清晰环境材质细节，浅景深自然胶片质感，运动轨迹平滑流畅、结尾保持画面干净稳定{{#避坑}}，避免{{避坑}}{{/避坑}}。',
     enContent:
       'Smooth 4-second cinematic transition B-roll shot{{#画幅}} in {{画幅}}{{/画幅}} inspired by {{主题}}{{#场景}}, within {{场景}}{{/场景}}, visual style: {{风格}}{{#情绪}}, carrying {{情绪}}{{/情绪}}, soft out-of-focus foreground silhouette sweeping smoothly across the lens to reveal drifting atmospheric light beams and crisp environmental texture, shallow depth of field, seamless fluid motion curve, natural film look{{#避坑}}, avoiding {{避坑}}{{/避坑}}.'
+  },
+  {
+    id: 'tpl-flow-commercial-foley',
+    name: 'Flow 商业微距肉片（反差底 + 留白 + 纯净原声咒语）',
+    mediaType: 'video',
+    category: 'flow',
+    outputLang: 'zh',
+    description: '商业产品/饮品/手作专用：1000fps 高速微距、高反差哑光底、顶部 26% 标题留白及纯干声 Foley 约束。',
+    tags: ['商业肉片', '纯净原声', '中英双语'],
+    targetToolId: 'flow',
+    content:
+      '1000fps 商业高速微距慢动作产品镜头{{#画幅}}（采用{{画幅}}构图）{{/画幅}}，表现「{{主题}}」{{#主体}}，聚焦单一主体材质与物理质地：{{主体}}{{/主体}}{{#场景}}，背景采用高反差哑光质感与 45 度侧逆光勾勒（{{场景}}），顶部保留 26% 干净负空间以便排版{{/场景}}。美学质感：{{风格}}{{#情绪}}，呈现{{情绪}}节奏{{/情绪}}。全程只做 1 个单一连续的重力流淌或清晰实体动作，严禁出现裸手、指甲、文字及水印，严格禁止白色主体撞纯白底{{#避坑}}，并避免{{避坑}}{{/避坑}}；原声只保留纯净干脆的近场物理音效（水花涌浪、切裂脆响），严格禁止任何背景配乐、钢琴声与人声。',
+    enContent:
+      'Commercial 1000fps macro slow-motion product shot{{#画幅}} framed in {{画幅}}{{/画幅}} of {{主题}}{{#主体}}, crisp physical surface texture: {{主体}}{{/主体}}{{#场景}}, set against a high-contrast muted matte backdrop with 45-degree directional side lighting in {{场景}} and clean uncluttered top 26% negative space for typography{{/场景}}, aesthetic finish: {{风格}}{{#情绪}}, expressing {{情绪}} energy{{/情绪}}, single continuous unbroken motion under real gravity, strictly NO bare hands, NO fingernails, ZERO bottles or cluttered props, NO embedded text or watermarks, strictly NOT white-on-white{{#避坑}}, avoiding {{避坑}}{{/避坑}}. Pure close-up dry ASMR foley ONLY: lush crisp splash and tactile snap, strictly NO background music, NO piano, NO voices.'
   },
 
   // ======================== 2. 音乐领域（music，14 套） ========================

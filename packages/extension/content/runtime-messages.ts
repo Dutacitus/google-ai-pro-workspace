@@ -4,6 +4,7 @@ import {
   fillPromptInput,
   GENERIC_INPUT_SELECTOR,
   inspectPageCompatibility,
+  inspectPageHealth,
   submitPromptInput
 } from '../adapters/dom-input';
 import type { ContentLifecycle, ExtensionBridge } from './extension-bridge';
@@ -69,6 +70,21 @@ export function createContentMessageListener({
     sendResponse({ ok: true, message: report.diagnosis, data: report });
   };
 
+  const inspectHealth = async (sendResponse: Respond) => {
+    await ensureMatched();
+    const cfg = binding.effectiveConfig();
+    const health = inspectPageHealth({
+      url: window.location.href,
+      selector: cfg.promptInputSelector || GENERIC_INPUT_SELECTOR,
+      matchedToolId: binding.matched?.id ?? null
+    });
+    sendResponse({
+      ok: true,
+      message: health.alert ? health.alert.text : health.submitReady ? '页面可派发' : '页面未就绪',
+      data: health
+    });
+  };
+
   const fillPrompt = async (
     payload: Extract<ExtensionMessage, { type: 'FILL_PROMPT' }>['payload'],
     sendResponse: Respond
@@ -119,6 +135,8 @@ export function createContentMessageListener({
         return replyAsync(scrapeQuotaNow(sendResponse), sendResponse);
       case 'INSPECT_PAGE_COMPAT':
         return replyAsync(inspectCompatibility(sendResponse), sendResponse);
+      case 'INSPECT_PAGE_HEALTH':
+        return replyAsync(inspectHealth(sendResponse), sendResponse);
       case 'FILL_PROMPT':
         return replyAsync(fillPrompt(msg.payload, sendResponse), sendResponse);
       case 'EXTRACT_LATEST_RESPONSE': {

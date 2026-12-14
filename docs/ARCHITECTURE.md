@@ -24,8 +24,8 @@
 +-----------------------------------------------------------------------+
 |  Layer 4: 桌面启动器与原生桥接层 (packages/desktop-launcher)           |
 |  - src-tauri/src/: 模块化 Rust 启动器 (tauri.conf.json 配置显式严格 CSP)|
-|    * models / storage / process / chrome_prefs / native_sync / tray   |
-|    * commands: 全量 get_dashboard_state 与轻量 get_runtime_status (8s) |
+|    * models / storage / process / chrome_prefs / native_sync / doctor   |
+|    * commands: 全量 get_dashboard_state、get_runtime_status 与体检/MCP|
 |  - native-host/src/: 模块化持久连接二进制宿主                          |
 |    * protocol.rs (4字节长度头 JSON 协议，支持长连接流式进度的分帧输出)|
 |    * util.rs (原子写盘、base64 分块编码、路径穿越净化、OS 壳调用)      |
@@ -33,8 +33,10 @@
 |    * colab.rs (按项目与工作台合成设置生成 Colab Notebook 并交接)     |
 |    * backfill.rs (云盘恢复后补传本机归档与素材)                       |
 |    * media.rs (媒体探测缓存、下载扫描、READ_MEDIA_CHUNK 分块试听读取)   |
-|    * compose.rs (FFmpeg `-progress pipe:1` 流式进度、CANCEL_COMPOSE 强杀 |
-|      清理、多视频 xfade / 图文混剪 / 双轨 amix / PROCESS_AUDIO 裁剪淡出)|
+|    * inbox.rs & mcp.rs (`--mcp` stdio JSON-RPC 2.0 服务端与分镜收件箱)|
+|    * doctor.rs (`--doctor` 全链路环境体检与秘钥/路径统一脱敏器)      |
+|    * compose/ (mod.rs/frames.rs/audio.rs/probe.rs/runner.rs/srt.rs:        |
+|      FFmpeg 流式进度、12帧接触表抽取、clipTrims 精剪、静音与 BGM 闪避)   |
 |    * quota.rs (父进程链工作区探测与并发安全额度快照持久化)              |
 +-----------------------------------+-----------------------------------+
                                     | Native Messaging (stdio / Port)
@@ -49,7 +51,8 @@
 |  - sidepanel/hooks/: 领域状态解耦与多窗口 storage.onChanged 同步       |
 |    * useWorkspaceStorageSync / useDraft / useDispatchText             |
 |    * useTemplateBriefs.ts (按项目简报、300ms防抖+失焦落盘、方案预设)   |
-|    * useStoryboard.ts (分镜队列持久化和 queueTargetTool 目标记忆)      |
+|    * useStoryboard.ts (分镜队列持久化和 queueTargetTool 目标记忆 + 收件箱)|
+|    * useBatchQueueRunner.ts (自动批量派发、随机抖动冷却、限流暂停)       |
 |    * useProjectMedia.ts (流式合成进度、取消、Blob 音频试听、裁剪导出)  |
 |  - sidepanel/: App.tsx (React.lazy 路由分包 + 暗/浅/系统主题 + ⌘K/⌘↵)  |
 |    * components/{panes,storyboard,archives,archives/composer}/*        |
@@ -68,8 +71,8 @@
 +-----------------------------------------------------------------------+
 |  Layer 1: 共享协议、模板渲染与质量评估层 (packages/shared)              |
 |  - tools-utils.ts / media-utils.ts / template-engine.ts /             |
-|    backup-sanitizer.ts + 统一入口 barrel utils.ts                      |
-|  - Strict ToolId、39 套四领域模板、inferQueueTargetTool、themeMode 校验|
+|    backup-sanitizer.ts / doctor-sanitizer.ts + 统一入口 utils.ts      |
+|  - Strict ToolId、42 套四领域模板、inferQueueTargetTool、themeMode 校验|
 +-----------------------------------------------------------------------+
 ```
 
@@ -90,7 +93,7 @@
 
 - **云盘可写**（同步已开启且 Drive 桌面版运行中）：点击「Colab AI 剪辑」时先把本机残留的当前项目素材补传到云盘，再把预填项目名的笔记本写入 `GoogleAIWorkspace/`。设置页的「补传本地素材到云盘」处理全部项目。补传按净化后的文件名判重，且只复制：不删除本机文件、不覆盖云盘同名文件（内容大小不同时另存为 `-N` 副本）、不跟随符号链接。
 - **云盘不可写**：笔记本写入本机归档目录并在文件管理器中定位，侧边栏常驻显示下一步：在 Colab 上传笔记本，运行第 1 步时上传素材（文件保存进云盘项目目录）。
-- **工作台合成设置**：「Colab AI 剪辑」把勾选的视频及顺序、旁白、配乐、音量、转场与画幅一并写入笔记本；文件名换算成补传后的云盘实际名称，时区用于生成成片文件名。项目里还没有视频时不带设置，笔记本按目录内容合成或引导上传；列表被清空时笔记本拒绝合成（可在第 1 步取消勾选 `USE_WORKBENCH_LIST`）。手填字幕文本随设置传递，笔记本优先烧录它（分段规则与 `compose/srt.rs` 一致），为空才用 Whisper。笔记本的滤镜图与 `compose/mod.rs` 保持一致（含 `amix` 的 `normalize=0`），修改任一侧时需同步另一侧。
+- **工作台合成设置**：「Colab AI 剪辑」把勾选的视频及顺序、片段裁剪区间 (`clipTrims`)、单片段静音列表 (`mutedVideos`)、旁白、配乐、音量、BGM 自动闪避 (`duckBgm`)、转场与画幅一并写入笔记本；文件名换算成补传后的云盘实际名称，时区用于生成成片文件名。项目里还没有视频时不带设置，笔记本按目录内容合成或引导上传；列表被清空时笔记本拒绝合成（可在第 1 步取消勾选 `USE_WORKBENCH_LIST`）。手填字幕文本随设置传递，笔记本优先烧录它（分段规则与 `compose/srt.rs` 一致），为空才用 Whisper。笔记本的滤镜图与 `compose/mod.rs` 保持一致（含 `trim`/`atrim`、`amix` 的 `normalize=0` 及 `sidechaincompress` 侧链闪避），修改任一侧时需同步另一侧。
 - **导出后的同步**：工作台改动经 `SAVE_COLAB_PLAN` 写入云盘项目目录的 `.workbench_plan.json`，笔记本每次运行时读取，不旧于内嵌设置时生效。设置文件与笔记本均原地覆盖写：云盘桌面版在「改名覆盖」后会丢失文件 ID。
 - **直达与回传**：Drive 桌面版分配的文件 ID（扩展属性 `com.google.drivefs.item-id#S`）用于拼出笔记本直达链接，拿不到时退回 Colab 首页；侧边栏通过 `GET_COLAB_STATUS` 轮询（最长 3 小时）发现同步回本机的新成片。
 - **笔记本**：校验云盘真正挂载；素材拷到运行时本地磁盘处理，结果经 `.part` + 大小校验 + `fsync` 写回；Whisper 模型缓存于 `MyDrive/GoogleAIWorkspace_Models`；释放运行时前核对产物并执行 `drive.flush_and_unmount()`。挂载校验、落盘、模型缓存与释放的思路参考 [EasyColab](https://github.com/wy51ai/easycolab)；其免网页唤醒、后台保活与复制刷新令牌到虚拟机的做法未采用。
@@ -128,3 +131,7 @@
 6. **可复现构建、严格 CSP 与跨平台持续集成**
    - `packages/extension/wxt.config.ts` 默认在 `version_name` 追加本地构建时间戳以便核对热更新覆盖是否成功；在 CI 或设置 `REPRODUCIBLE_BUILD=1` 时省略动态时间戳以生成确定性 Manifest（仅保留 `"version": "3.0.0"`），并由 `pnpm smoke:ext`（`scripts/smoke-check-extension.mjs`）校验 Manifest 权限、图标与 `React.lazy` 分片产物。
    - `packages/desktop-launcher/src-tauri/tauri.conf.json` 显式启用严格 CSP（`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`），`.github/workflows/ci.yml` 在 Linux / macOS / Windows 三平台矩阵运行 `clippy -D warnings` 与 `cargo test`，并单独执行 `cargo audit`；Actions 固定到提交 SHA、Rust 工具链固定版本，由 Dependabot 提出升级，`release.yml` 在 tag 推送时自动输出确定性扩展包与桌面端 Draft Release。
+7. **自动批量队列、可选本地 MCP 与脱敏诊断**
+   - **自动批量与限流保护**：`useBatchQueueRunner` + `lib/batch-runner.ts` 按分镜顺序、`repeatCount` (`×1/×2/×3`) 与 `kind`（`music` → `flowmusic`、视频 → `flow`）逐条派发，单镜多抽仅在最后一次抽卡时标记已发并关联下载；每次前后通过 `CHECK_PAGE_HEALTH` → `INSPECT_PAGE_HEALTH` → `detectPageAlert` 检查可见 toast/alert/dialog（限定短文本且排除输入编辑器节点），一旦识别限流/队列满/内容策略/登录失效立即暂停；两项间按基准冷却 + 随机抖动等待，或等待下载追踪器回写后再继续，并保留「⏭ 立即下一条」人工干预入口。
+   - **可选 stdio MCP 与分镜收件箱**：`native_host --mcp` 运行纯 stdio JSON-RPC 2.0 服务，stdout 严禁输出非协议日志；开放 10 个工作区工具（含只读查询、`workspace_push_storyboard`、`workspace_inspect_clip_frames` 返回 JPEG 接触表图像与精确时间戳、`workspace_compose_video`、`workspace_process_audio`、`workspace_doctor`），配套 [`docs/skills/commercial-tvc-workspace/SKILL.md`](skills/commercial-tvc-workspace/SKILL.md) 商业广告工作流 Skill；外部 Agent 推送的批次写入 `<appData>/storyboard-inbox.json`，侧边栏仅允许自身扩展页调用 `NATIVE_PULL_STORYBOARD_INBOX`（内容脚本消息白名单不变）。
+   - **统一脱敏体检**：`packages/shared/src/doctor-sanitizer.ts` 与 Rust `doctor.rs` 使用一致的正则/扫描遮蔽规则，将 `/Users/<name>`、`/home/<name>`、`C:\Users\<name>`、`Authorization`/`Cookie` 头、`Bearer`、`AIza*`、`ya29.*`、敏感查询参数与邮箱前缀统一脱敏，保证 CLI (`pnpm workspace:doctor` / `pnpm run doctor`)、桌面端与侧边栏导出的诊断包不含个人身份与凭据信息。

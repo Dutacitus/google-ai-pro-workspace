@@ -179,7 +179,7 @@ pub(crate) fn resolve_extension_dir(app: &AppHandle) -> Result<PathBuf, String> 
 }
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows", test)), allow(dead_code))]
-fn resolve_native_host_bin() -> Result<PathBuf, String> {
+pub(crate) fn resolve_native_host_bin() -> Result<PathBuf, String> {
     let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe_dir = current_exe.parent().ok_or("无法定位可执行文件目录")?;
     let bin_name = if cfg!(target_os = "windows") {

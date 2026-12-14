@@ -3,13 +3,17 @@ use crate::chrome_prefs::{
     is_multi_downloads_allowed_in_profile, read_extension_version_label,
     read_profile_extension_path, resolve_launch_urls,
 };
+use crate::doctor::{
+    build_launcher_doctor_report_in, build_mcp_config_snippet, default_chrome_manifest_path,
+    DoctorEnvSnapshot, DoctorReport, McpConfigSnippet,
+};
 use crate::models::{
     AppSettings, DashboardState, GoogleDriveStatus, Profile, ProfileDashboardItem,
     ProfileRuntimeItem, RuntimeStatus,
 };
 use crate::native_sync::{
     do_register_native_host, is_native_host_registered, resolve_expected_extension_dir_readonly,
-    resolve_extension_dir,
+    resolve_extension_dir, resolve_native_host_bin,
 };
 use crate::process::{
     capture_process_snapshot, find_chrome_path, focus_running_chrome, get_env_probe,
@@ -485,4 +489,56 @@ pub(crate) fn launch_success_message(
         profile_id,
         ext_dir.display()
     )
+}
+
+fn resolve_preferred_native_host_bin(app: &AppHandle) -> Option<PathBuf> {
+    let bin_name = if cfg!(target_os = "windows") {
+        "native_host.exe"
+    } else {
+        "native_host"
+    };
+    if let Ok(app_data_root) = app_data_path(app) {
+        let stable_bin = app_data_root.join("bin").join(bin_name);
+        if stable_bin.exists() {
+            return Some(stable_bin);
+        }
+    }
+    resolve_native_host_bin().ok()
+}
+
+#[tauri::command]
+pub fn run_workspace_doctor(app: AppHandle) -> Result<DoctorReport, String> {
+    let app_data_root = app_data_path(&app)?;
+    let settings = get_settings(app.clone())?;
+    let proc_snapshot = capture_process_snapshot();
+    let drive_running = proc_snapshot.is_google_drive_running();
+    let (chrome_installed, ffmpeg_available, detected_mount) = get_env_probe(true);
+    let archive_root =
+        resolve_active_archive_root_with(&settings, drive_running, detected_mount.as_deref());
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let manifest_path = default_chrome_manifest_path(&home, &app_data_root);
+    let expected_ext_dir = resolve_expected_extension_dir_readonly(&app);
+    let fallback_host_bin = resolve_preferred_native_host_bin(&app);
+
+    Ok(build_launcher_doctor_report_in(&DoctorEnvSnapshot {
+        app_data_root: &app_data_root,
+        archive_root: &archive_root,
+        home: &home,
+        manifest_path: manifest_path.as_deref(),
+        expected_ext_dir: expected_ext_dir.as_deref(),
+        settings: &settings,
+        chrome_installed,
+        ffmpeg_available,
+        drive_running,
+        fallback_host_bin: fallback_host_bin.as_deref(),
+    }))
+}
+
+#[tauri::command]
+pub fn get_mcp_config_snippet(app: AppHandle) -> Result<McpConfigSnippet, String> {
+    let host_bin = resolve_preferred_native_host_bin(&app);
+    Ok(build_mcp_config_snippet(host_bin.as_deref()))
 }

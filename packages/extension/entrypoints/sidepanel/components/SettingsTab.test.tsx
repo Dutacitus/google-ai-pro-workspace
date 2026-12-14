@@ -106,4 +106,42 @@ describe('SettingsTab imported rules confirmation', () => {
     expect(onConfirmImportedRulesUrl).toHaveBeenCalledTimes(1);
     expect(onDismissImportedRulesUrl).toHaveBeenCalledTimes(1);
   });
+
+  it('triggers full doctor check and copies sanitized doctor bundle', () => {
+    const onRunFullDoctor = vi.fn();
+    const onCopySanitizedDoctorPack = vi.fn();
+    render(
+      <SettingsTab
+        {...createDefaultProps({
+          onRunFullDoctor,
+          onCopySanitizedDoctorPack,
+          nativeDoctorReport: {
+            checkedAt: 1700000000,
+            os: 'macos',
+            arch: 'aarch64',
+            nativeHostVersion: '3.0.0',
+            nativeHostPath: '/Users/~/native_host',
+            checks: [
+              {
+                id: 'ffmpeg',
+                label: 'FFmpeg 本机视频引擎',
+                status: 'ok',
+                summary: 'ffmpeg version 7.0'
+              }
+            ],
+            summary: { okCount: 1, warnCount: 0, errorCount: 0 },
+            recentLogs: ['info: sanitized'],
+            markdownReport: '# Clean'
+          }
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /全链路体检/ }));
+    expect(onRunFullDoctor).toHaveBeenCalledTimes(1);
+
+    expect(screen.getByText('FFmpeg 本机视频引擎', { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '复制脱敏诊断包' }));
+    expect(onCopySanitizedDoctorPack).toHaveBeenCalledTimes(1);
+  });
 });

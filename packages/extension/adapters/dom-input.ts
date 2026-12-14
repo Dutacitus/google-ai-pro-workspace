@@ -1,4 +1,11 @@
-import { PageCompatibilityReport, PageInputCandidateInfo, ToolId } from '@workspace/shared';
+import {
+  PageAlertInfo,
+  PageAlertKind,
+  PageCompatibilityReport,
+  PageHealthStatus,
+  PageInputCandidateInfo,
+  ToolId
+} from '@workspace/shared';
 
 export const GENERIC_INPUT_SELECTOR =
   'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], input:not([type]), input[type="text"]';
@@ -700,5 +707,73 @@ export function inspectPageCompatibility(
     diagnosis,
     candidates: candidateInfos.slice(0, 8),
     checkedAt: Date.now()
+  };
+}
+
+const ALERT_CONTAINER_SELECTOR =
+  '[role="alert"], [role="status"], [aria-live="assertive"], [aria-live="polite"], [role="dialog"], [role="alertdialog"], .mat-mdc-snack-bar-container, .mdc-snackbar, [data-testid*="toast" i], [class*="toast" i], [class*="snackbar" i], [class*="alert" i], [class*="banner" i]';
+
+const ALERT_RULES: Array<{ kind: PageAlertKind; re: RegExp }> = [
+  {
+    kind: 'rate_limit',
+    re: /too many requests|rate[- ]?limit|quota exceeded|try again later|slow down|请求过于频繁|频率过快|限流|配额不足|积分不足|credits?\s*(?:exhausted|insufficient|low|ran out)/i
+  },
+  {
+    kind: 'queue_full',
+    re: /queue is full|generation limit|max concurrent|too many active|队列已满|排队已满|并发上限|同时生成数/i
+  },
+  {
+    kind: 'policy_error',
+    re: /violates?\s*(?:our\s*)?polic|content policy|safety guidelines|unable to generate|against our guidelines|违反.*政策|安全策略|内容政策|无法生成/i
+  },
+  {
+    kind: 'login_required',
+    re: /(?:please\s+|you need to\s+)?(?:sign|log)\s*in\s+to\s+continue|please\s+sign\s*in|session\s*(?:has\s+)?expired|请(?:先|重新)登录|会话已过期|需要登录/i
+  }
+];
+
+/** 仅检测可见的提示条/弹窗/状态气泡，避免把正文输入或历史对话误判为页面告警 */
+export function detectPageAlert(root: ParentNode = document): PageAlertInfo | null {
+  const containers = querySelectorAllDeep(ALERT_CONTAINER_SELECTOR, root);
+  for (const el of containers) {
+    if (!isElementVisibleInDom(el)) continue;
+    if (el.closest?.('textarea, input, [contenteditable="true"], [role="textbox"]')) continue;
+    const raw = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (raw.length < 4 || raw.length > 320) continue;
+    for (const rule of ALERT_RULES) {
+      if (rule.re.test(raw)) {
+        return { kind: rule.kind, text: raw.slice(0, 160) };
+      }
+    }
+  }
+  return null;
+}
+
+export interface InspectPageHealthOptions {
+  url: string;
+  selector: string;
+  matchedToolId?: ToolId | null;
+  root?: ParentNode;
+}
+
+/** 采集当前页面健康状态：限流/满队/策略/登录告警及输入框是否可派发 */
+export function inspectPageHealth(opts: InspectPageHealthOptions): PageHealthStatus {
+  const root = opts.root ?? document;
+  if (opts.url.startsWith('https://accounts.google.com')) {
+    return {
+      url: opts.url,
+      alert: {
+        kind: 'login_required',
+        text: '当前停留在 Google 登录页，请先完成账号登录'
+      },
+      submitReady: false
+    };
+  }
+  const alert = detectPageAlert(root);
+  const bestInput = findBestPromptInput(opts.selector, root);
+  return {
+    url: opts.url,
+    alert,
+    submitReady: !alert && Boolean(bestInput)
   };
 }

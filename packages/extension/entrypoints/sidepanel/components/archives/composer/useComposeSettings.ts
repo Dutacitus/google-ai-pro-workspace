@@ -28,6 +28,8 @@ export function useComposeSettings() {
     secondsPerImageMode: (memory.secondsPerImageMode ?? 'auto') as SecondsPerImageMode,
     setSecondsPerImageMode: (secondsPerImageMode: SecondsPerImageMode) =>
       updateComposerSettings({ secondsPerImageMode }),
+    duckBgm: memory.duckBgm ?? false,
+    setDuckBgm: (duckBgm: boolean) => updateComposerSettings({ duckBgm }),
     applyExportPreset
   };
 }

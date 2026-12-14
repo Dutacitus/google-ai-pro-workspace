@@ -5,6 +5,7 @@ import {
   storyboardItemLabels,
   ToolId
 } from '@workspace/shared';
+import type { BatchQueueRunnerController } from '../../hooks/useBatchQueueRunner';
 
 interface StoryboardQueueSectionProps {
   draft: string;
@@ -12,6 +13,8 @@ interface StoryboardQueueSectionProps {
   queueTargetTool: QueueTargetTool;
   autoSubmitOnDispatch: boolean;
   isWorking: boolean;
+  batchRunner?: BatchQueueRunnerController;
+  onPullStoryboardInbox?: () => void;
   onQueueTargetToolChange?: (target: QueueTargetTool) => void;
   onSplitFromDraft: (mode: 'replace' | 'append') => void;
   onPolishQueueContinuity: (autoSubmit?: boolean) => void;
@@ -24,6 +27,7 @@ interface StoryboardQueueSectionProps {
   onRemoveStoryboardItem: (id: string) => void;
   onClearCompletedStoryboard: () => void;
   onToggleStoryboardKind?: (id: string) => void;
+  onCycleStoryboardRepeat?: (id: string) => void;
   onUnlinkStoryboardDownload?: (id: string) => void;
   onGrabAndSplit?: () => void;
   onDispatchTextTo: (
@@ -40,6 +44,8 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
   queueTargetTool,
   autoSubmitOnDispatch,
   isWorking,
+  batchRunner,
+  onPullStoryboardInbox,
   onQueueTargetToolChange,
   onSplitFromDraft,
   onPolishQueueContinuity,
@@ -52,6 +58,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
   onRemoveStoryboardItem,
   onClearCompletedStoryboard,
   onToggleStoryboardKind,
+  onCycleStoryboardRepeat,
   onUnlinkStoryboardDownload,
   onGrabAndSplit,
   onDispatchTextTo,
@@ -61,6 +68,7 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
   const [newShotText, setNewShotText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [showBatchConfig, setShowBatchConfig] = useState(false);
 
   const handleSaveShotEdit = (id: string) => {
     const trimmed = editingText.trim();
@@ -140,6 +148,17 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
           )}
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {onPullStoryboardInbox && (
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={onPullStoryboardInbox}
+              className="sp-btn sp-btn-ghost sp-btn-icon"
+              title="从本地 MCP / Native Host 收件箱拉取外部推送的分镜"
+            >
+              ↻ 收件箱
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowAddShot((v) => !v)}
@@ -228,6 +247,180 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
         </div>
       )}
 
+      {batchRunner && storyboardItems.length > 0 && (
+        <div className="batch-runner-bar" aria-label="自动批量派发控制台">
+          <div className="batch-runner-top">
+            <div className="batch-runner-status">
+              <span className={`batch-status-dot is-${batchRunner.status}`} />
+              <span>
+                {batchRunner.status === 'idle' &&
+                  `自动批量 · 间隔 ${batchRunner.config.baseDelaySec}~${batchRunner.config.baseDelaySec + batchRunner.config.jitterSec}s`}
+                {batchRunner.status === 'running' &&
+                  `派发中（第 ${batchRunner.currentIndex + 1} 项${
+                    batchRunner.currentTotalAttempts > 1 && batchRunner.currentAttempt > 0
+                      ? ` · 第 ${batchRunner.currentAttempt}/${batchRunner.currentTotalAttempts} 抽`
+                      : ''
+                  }）…`}
+                {batchRunner.status === 'waiting_download' &&
+                  `等待下载关联（${batchRunner.countdownSec}s 后超时继续）`}
+                {batchRunner.status === 'waiting_cooldown' &&
+                  `冷却倒计时 ${batchRunner.countdownSec}s…`}
+                {batchRunner.status === 'paused' && '已暂停批量派发'}
+                {batchRunner.status === 'completed' &&
+                  `本轮完成 ${batchRunner.completedInRun} 条`}
+              </span>
+            </div>
+
+            <div className="batch-runner-actions">
+              {(batchRunner.status === 'idle' || batchRunner.status === 'completed') && (
+                <button
+                  type="button"
+                  disabled={!nextUndone || isWorking}
+                  onClick={batchRunner.start}
+                  className="sp-btn sp-btn-solid sp-btn-icon"
+                  title="按顺序自动派发未完成分镜，并在限流/满队/策略拦截时自动暂停"
+                >
+                  ▶ 自动批量
+                </button>
+              )}
+
+              {(batchRunner.status === 'running' ||
+                batchRunner.status === 'waiting_download' ||
+                batchRunner.status === 'waiting_cooldown') && (
+                <>
+                  {(batchRunner.status === 'waiting_download' ||
+                    batchRunner.status === 'waiting_cooldown') && (
+                    <button
+                      type="button"
+                      onClick={batchRunner.advanceNow}
+                      className="sp-btn sp-btn-primary sp-btn-icon"
+                    >
+                      ⏭ 立即下一条
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => batchRunner.pause()}
+                    className="sp-btn sp-btn-ghost sp-btn-icon"
+                  >
+                    ⏸ 暂停
+                  </button>
+                  <button
+                    type="button"
+                    onClick={batchRunner.stop}
+                    className="sp-btn sp-btn-ghost sp-btn-icon"
+                  >
+                    ⏹ 停止
+                  </button>
+                </>
+              )}
+
+              {batchRunner.status === 'paused' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!nextUndone || isWorking}
+                    onClick={batchRunner.resume}
+                    className="sp-btn sp-btn-solid sp-btn-icon"
+                  >
+                    ▶ 继续
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isWorking}
+                    onClick={batchRunner.skipCurrent}
+                    className="sp-btn sp-btn-ghost sp-btn-icon"
+                  >
+                    ⏭ 跳过当前
+                  </button>
+                  <button
+                    type="button"
+                    onClick={batchRunner.stop}
+                    className="sp-btn sp-btn-ghost sp-btn-icon"
+                  >
+                    ⏹ 停止
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                aria-expanded={showBatchConfig}
+                aria-label="批量冷却与并发设置"
+                onClick={() => setShowBatchConfig((v) => !v)}
+                className="sp-btn sp-btn-ghost sp-btn-icon"
+                title="调整批量发送间隔、随机抖动、自动提交与下载等待"
+              >
+                ⚙
+              </button>
+            </div>
+          </div>
+
+          {batchRunner.pauseReason && (
+            <div className="batch-runner-alert">{batchRunner.pauseReason}</div>
+          )}
+
+          {showBatchConfig && (
+            <div className="batch-runner-config">
+              <label className="batch-cfg-field">
+                <span>基准间隔(s)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={300}
+                  value={batchRunner.config.baseDelaySec}
+                  onChange={(e) =>
+                    batchRunner.updateConfig({ baseDelaySec: Number(e.target.value) })
+                  }
+                />
+              </label>
+              <label className="batch-cfg-field">
+                <span>随机抖动(s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={batchRunner.config.jitterSec}
+                  onChange={(e) => batchRunner.updateConfig({ jitterSec: Number(e.target.value) })}
+                />
+              </label>
+              <label className="batch-cfg-check">
+                <input
+                  type="checkbox"
+                  checked={batchRunner.config.autoSubmit}
+                  onChange={(e) => batchRunner.updateConfig({ autoSubmit: e.target.checked })}
+                />
+                <span>自动提交</span>
+              </label>
+              <label className="batch-cfg-check">
+                <input
+                  type="checkbox"
+                  checked={batchRunner.config.waitForDownload}
+                  onChange={(e) =>
+                    batchRunner.updateConfig({ waitForDownload: e.target.checked })
+                  }
+                />
+                <span>等上条下载</span>
+              </label>
+              {batchRunner.config.waitForDownload && (
+                <label className="batch-cfg-field">
+                  <span>超时(s)</span>
+                  <input
+                    type="number"
+                    min={15}
+                    max={600}
+                    value={batchRunner.config.downloadTimeoutSec}
+                    onChange={(e) =>
+                      batchRunner.updateConfig({ downloadTimeoutSec: Number(e.target.value) })
+                    }
+                  />
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {showAddShot && (
         <div className="sp-card" style={{ marginBottom: 8 }}>
           <textarea
@@ -309,7 +502,14 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                 className="sp-card"
                 style={{
                   marginBottom: 7,
-                  borderColor: item.done ? 'var(--green)' : undefined,
+                  borderColor:
+                    batchRunner?.currentItemId === item.id &&
+                    batchRunner.status !== 'idle' &&
+                    batchRunner.status !== 'completed'
+                      ? 'var(--accent)'
+                      : item.done
+                      ? 'var(--green)'
+                      : undefined,
                   opacity: item.done ? 0.78 : 1
                 }}
               >
@@ -343,6 +543,19 @@ export const StoryboardQueueSection = memo(function StoryboardQueueSection({
                     </span>
                   </label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                    {onCycleStoryboardRepeat && !isMusicItem && (
+                      <button
+                        type="button"
+                        aria-label={`切换${label}多抽次数`}
+                        className={`sp-btn sp-btn-ghost sp-btn-icon repeat-btn${
+                          (item.repeatCount ?? 1) > 1 ? ' is-active' : ''
+                        }`}
+                        onClick={() => onCycleStoryboardRepeat(item.id)}
+                        title="批量抽卡次数（点击切换 ×1 / ×2 / ×3）"
+                      >
+                        ×{item.repeatCount ?? 1}
+                      </button>
+                    )}
                     {onToggleStoryboardKind && (
                       <button
                         type="button"

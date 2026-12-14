@@ -1,5 +1,5 @@
 import { ExtensionIdDraftState } from '../extension-id-draft';
-import { GoogleDriveStatus } from '../types';
+import { GoogleDriveStatus, McpConfigSnippet } from '../types';
 
 interface AdvancedSettingsCardProps {
   extIdState: ExtensionIdDraftState;
@@ -8,6 +8,7 @@ interface AdvancedSettingsCardProps {
   expectedExtDir: string | null;
   openAllOnLaunch: boolean;
   driveStatus: GoogleDriveStatus | null;
+  mcpSnippet?: McpConfigSnippet | null;
   onOpenExtDir: () => void;
   onCopyExtPath: () => void;
   onExtIdDraftChange: (value: string) => void;
@@ -15,6 +16,8 @@ interface AdvancedSettingsCardProps {
   onBindNative: () => void;
   onToggleOpenAll: (nextVal: boolean) => void;
   onToggleDriveSync: (syncEnabled: boolean, moveDownloads: boolean) => void;
+  onLoadMcpSnippet?: () => void;
+  onCopyMcpSnippet?: () => void;
 }
 
 export function AdvancedSettingsCard({
@@ -24,13 +27,16 @@ export function AdvancedSettingsCard({
   expectedExtDir,
   openAllOnLaunch,
   driveStatus,
+  mcpSnippet,
   onOpenExtDir,
   onCopyExtPath,
   onExtIdDraftChange,
   onResetExtIdDraft,
   onBindNative,
   onToggleOpenAll,
-  onToggleDriveSync
+  onToggleDriveSync,
+  onLoadMcpSnippet,
+  onCopyMcpSnippet
 }: AdvancedSettingsCardProps) {
   return (
     <div className="dl-card" style={{ marginTop: 8, padding: 11 }}>
@@ -194,6 +200,62 @@ export function AdvancedSettingsCard({
                 : '未检测到官方 Google Drive 桌面端'}
             </div>
             <div>当前目录：{driveStatus.active_dir}</div>
+          </div>
+        )}
+      </div>
+
+      {/* 本地 MCP Server（供外部 Agent 接入） */}
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 10 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 6
+          }}
+        >
+          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent)' }}>
+            本地 MCP Server（stdio）
+          </span>
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+            {mcpSnippet && (
+              <span
+                className={`dl-badge ${mcpSnippet.binaryExists ? 'dl-badge-ok' : 'dl-badge-warn'}`}
+              >
+                {mcpSnippet.binaryExists ? '可执行文件就绪' : '待绑定/构建'}
+              </span>
+            )}
+            {onLoadMcpSnippet && (
+              <button
+                type="button"
+                onClick={onLoadMcpSnippet}
+                className="dl-btn dl-btn-sm dl-btn-ghost"
+              >
+                刷新配置
+              </button>
+            )}
+            {mcpSnippet && onCopyMcpSnippet && (
+              <button
+                type="button"
+                onClick={onCopyMcpSnippet}
+                className="dl-btn dl-btn-sm dl-btn-primary"
+              >
+                复制 MCP 配置
+              </button>
+            )}
+          </div>
+        </div>
+        {mcpSnippet ? (
+          <>
+            <div style={{ fontSize: 10, color: 'var(--text-dim)', marginBottom: 6 }}>
+              {mcpSnippet.note}
+            </div>
+            <pre className="dl-mcp-pre">{mcpSnippet.jsonSnippet}</pre>
+          </>
+        ) : (
+          <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+            正在生成 Claude Desktop / Cursor / Codex stdio MCP 配置片段…
           </div>
         )}
       </div>

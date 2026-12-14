@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ pub(crate) const MAX_STDERR_TAIL_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_DIAG_LOG_BYTES: u64 = 1_048_576;
 pub(crate) const MAX_META_CACHE_ENTRIES: usize = 2000;
 pub(crate) const DEFAULT_EXTENSION_ID: &str = "kbadebomkplhalnhfgolijmdfajopieo";
+pub(crate) const NATIVE_HOST_NAME: &str = "ai.workspace.native_host";
 pub(crate) const COLAB_NOTEBOOK_TEMPLATE: &str =
     include_str!("../../../../docs/GoogleAIWorkspace_Composer.ipynb");
 
@@ -97,7 +99,29 @@ pub(crate) struct ListProjectMediaPayload {
     pub(crate) project: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ClipTrimRange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) start_sec: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) end_sec: Option<f64>,
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GenerateContactSheetPayload {
+    pub(crate) project: String,
+    pub(crate) filename: String,
+    #[serde(default)]
+    pub(crate) cols: Option<u32>,
+    #[serde(default)]
+    pub(crate) rows: Option<u32>,
+    #[serde(default)]
+    pub(crate) thumb_width: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComposeVideoPayload {
     pub(crate) project: String,
@@ -116,6 +140,12 @@ pub(crate) struct ComposeVideoPayload {
     pub(crate) aspect_ratio: Option<String>,
     #[serde(default)]
     pub(crate) subtitle_text: Option<String>,
+    #[serde(default)]
+    pub(crate) clip_trims: HashMap<String, ClipTrimRange>,
+    #[serde(default)]
+    pub(crate) muted_videos: Vec<String>,
+    #[serde(default)]
+    pub(crate) duck_bgm: Option<bool>,
     #[serde(default)]
     pub(crate) stream_progress: Option<bool>,
 }
@@ -219,6 +249,12 @@ pub(crate) struct ColabPlanPayload {
     pub(crate) aspect_ratio: Option<String>,
     #[serde(default)]
     pub(crate) subtitle_text: Option<String>,
+    #[serde(default)]
+    pub(crate) clip_trims: HashMap<String, ClipTrimRange>,
+    #[serde(default)]
+    pub(crate) muted_videos: Vec<String>,
+    #[serde(default)]
+    pub(crate) duck_bgm: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]

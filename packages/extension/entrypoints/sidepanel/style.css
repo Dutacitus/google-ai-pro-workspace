@@ -1500,3 +1500,240 @@ select:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.batch-runner-bar {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.batch-runner-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.batch-runner-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batch-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.batch-status-dot.is-running,
+.batch-status-dot.is-waiting_download,
+.batch-status-dot.is-waiting_cooldown {
+  background: var(--accent);
+}
+
+.batch-status-dot.is-paused {
+  background: var(--amber);
+}
+
+.batch-status-dot.is-completed {
+  background: var(--green);
+}
+
+.batch-runner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.batch-runner-alert {
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--warn-text);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.batch-runner-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.batch-cfg-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.batch-cfg-field input {
+  width: 48px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 10px;
+}
+
+.batch-cfg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.doctor-panel-card {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.doctor-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.doctor-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doctor-check-item {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.doctor-check-item.is-warn {
+  border-color: var(--amber-border);
+}
+
+.doctor-check-item.is-error {
+  border-color: var(--red-border);
+}
+
+.doctor-check-hint {
+  color: var(--warn-text);
+  margin-top: 2px;
+}
+
+.repeat-btn {
+  font-size: 9px;
+  font-weight: 600;
+  min-width: 24px;
+}
+
+.repeat-btn.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.trim-badge {
+  font-size: 9px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sp-btn.is-muted {
+  color: var(--warn-text);
+  border-color: var(--amber-border);
+}
+
+.contact-sheet-modal {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contact-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.contact-sheet-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contact-sheet-status {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 8px 0;
+  text-align: center;
+}
+
+.contact-sheet-error {
+  font-size: 11px;
+  color: var(--warn-text);
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+}
+
+.contact-sheet-img {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  display: block;
+}
+
+.contact-sheet-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.contact-frame-btn {
+  font-size: 9px;
+  padding: 2px 5px;
+}
+
+.contact-sheet-trim-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}

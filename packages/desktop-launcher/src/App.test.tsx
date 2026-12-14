@@ -168,4 +168,73 @@ describe('Desktop Launcher App', () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(localStorage.getItem('gaw-theme-mode')).toBe('system');
   });
+
+  it('runs workspace doctor and copies sanitized report, and loads MCP config in advanced panel', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    });
+
+    const doctorPayload = {
+      checkedAt: 1700000500,
+      os: 'macos',
+      arch: 'aarch64',
+      nativeHostVersion: '3.0.0',
+      nativeHostPath: '/Users/~/bin/native_host',
+      checks: [
+        {
+          id: 'chrome_browser',
+          label: 'Google Chrome 浏览器',
+          status: 'ok',
+          summary: '已安装 Google Chrome'
+        }
+      ],
+      summary: { okCount: 1, warnCount: 0, errorCount: 0 },
+      recentLogs: ['info: clean log'],
+      markdownReport: '# Clean Doctor Report'
+    };
+
+    const mcpPayload = {
+      command: '/Applications/Google AI Workspace.app/Contents/MacOS/native_host',
+      args: ['--mcp'],
+      binaryExists: true,
+      jsonSnippet: '{"mcpServers":{"google-ai-workspace":{"args":["--mcp"]}}}',
+      note: 'stdio MCP config'
+    };
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_dashboard_state') return createDashboardPayload();
+      if (cmd === 'run_workspace_doctor') return doctorPayload;
+      if (cmd === 'get_mcp_config_snippet') return mcpPayload;
+      return '';
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('主账号工作区')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /体检/ }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('run_workspace_doctor', undefined);
+      expect(screen.getByText('Google Chrome 浏览器')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '复制脱敏报告' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('# Clean Doctor Report');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /首次配置 \/ 高级/ }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('get_mcp_config_snippet', undefined);
+      expect(screen.getByText('复制 MCP 配置')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '复制 MCP 配置' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(mcpPayload.jsonSnippet);
+    });
+  });
 });

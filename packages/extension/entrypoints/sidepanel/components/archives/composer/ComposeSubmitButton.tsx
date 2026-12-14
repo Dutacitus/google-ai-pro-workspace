@@ -1,4 +1,9 @@
-import { ComposeImageVideoPayload, ComposeVideoPayload, formatDuration } from '@workspace/shared';
+import {
+  ClipTrimRange,
+  ComposeImageVideoPayload,
+  ComposeVideoPayload,
+  formatDuration
+} from '@workspace/shared';
 import { buildComposeOptions, ComposeMode } from '../media-helpers';
 import type { ComposeSettings } from './useComposeSettings';
 
@@ -11,6 +16,8 @@ interface ComposeSubmitButtonProps {
   audioFilename: string;
   subtitleText: string;
   settings: ComposeSettings;
+  clipTrims?: Record<string, ClipTrimRange>;
+  mutedVideos?: string[];
   totalDurationSec?: number;
   progressPct: number;
   isComposing: boolean;
@@ -28,6 +35,8 @@ export function ComposeSubmitButton({
   audioFilename,
   subtitleText,
   settings,
+  clipTrims,
+  mutedVideos,
   totalDurationSec,
   progressPct,
   isComposing,
@@ -44,7 +53,12 @@ export function ComposeSubmitButton({
       ...buildComposeOptions({ ...settings, audioFilename, voiceoverFilename, subtitleText })
     };
     if (isVideo) {
-      onComposeVideo({ ...shared, videoFilenames: videoNames });
+      onComposeVideo({
+        ...shared,
+        videoFilenames: videoNames,
+        ...(clipTrims && Object.keys(clipTrims).length > 0 ? { clipTrims } : {}),
+        ...(mutedVideos && mutedVideos.length > 0 ? { mutedVideos } : {})
+      });
     } else {
       onComposeImageVideo({
         ...shared,

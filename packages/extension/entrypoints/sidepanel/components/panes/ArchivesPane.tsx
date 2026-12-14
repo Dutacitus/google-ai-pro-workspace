@@ -49,11 +49,16 @@ export function ArchivesPane({
       composeProgress={mediaHook.composeProgress}
       audioPreview={mediaHook.audioPreview}
       isProcessingAudio={mediaHook.isProcessingAudio}
+      contactSheet={mediaHook.contactSheet}
       onRefreshArchives={archiveHook.handleRefreshArchives}
       onRefreshMedia={() => void mediaHook.refreshProjectMedia(currentProject)}
       onComposeVideo={mediaHook.handleComposeVideo}
       onComposeImageVideo={mediaHook.handleComposeImageVideo}
       onCancelCompose={() => void mediaHook.handleCancelCompose()}
+      onGenerateContactSheet={(proj, filename, opts) =>
+        void mediaHook.handleGenerateContactSheet(proj, filename, opts)
+      }
+      onCloseContactSheet={mediaHook.handleCloseContactSheet}
       onLoadAudioPreview={(proj, filename) =>
         void mediaHook.handleLoadAudioPreview(proj, filename)
       }

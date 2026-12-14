@@ -290,7 +290,7 @@ describe('StoryboardTemplatesTab UI', () => {
     );
 
     const domainGroup = screen.getByRole('group', { name: '按媒体领域筛选模板' });
-    expect(domainGroup.textContent).toContain('🎬 视频 (18)');
+    expect(domainGroup.textContent).toContain('🎬 视频 (21)');
     expect(domainGroup.textContent).toContain('🎵 音乐 (14)');
     expect(domainGroup.textContent).toContain('🖼 图片 (5)');
     expect(domainGroup.textContent).toContain('📝 文案资料 (2)');
@@ -335,5 +335,54 @@ describe('StoryboardTemplatesTab UI', () => {
       undefined,
       'music'
     );
+  });
+
+  it('renders batch runner controls and triggers start and inbox pull callbacks', () => {
+    const start = vi.fn();
+    const onPullStoryboardInbox = vi.fn();
+    const onCycleStoryboardRepeat = vi.fn();
+    render(
+      <StoryboardTemplatesTab
+        {...createDefaultProps({
+          storyboardItems: [{ id: 's1', text: 'First shot', done: false }],
+          onPullStoryboardInbox,
+          onCycleStoryboardRepeat,
+          batchRunner: {
+            status: 'idle',
+            config: {
+              baseDelaySec: 8,
+              jitterSec: 4,
+              waitForDownload: false,
+              downloadTimeoutSec: 90,
+              autoSubmit: true
+            },
+            currentItemId: null,
+            currentIndex: 0,
+            currentAttempt: 0,
+            currentTotalAttempts: 1,
+            completedInRun: 0,
+            countdownSec: 0,
+            pauseReason: null,
+            lastAlert: null,
+            start,
+            resume: vi.fn(),
+            pause: vi.fn(),
+            stop: vi.fn(),
+            skipCurrent: vi.fn(),
+            advanceNow: vi.fn(),
+            updateConfig: vi.fn()
+          }
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '↻ 收件箱' }));
+    expect(onPullStoryboardInbox).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '▶ 自动批量' }));
+    expect(start).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '切换分镜 #1多抽次数' }));
+    expect(onCycleStoryboardRepeat).toHaveBeenCalledWith('s1');
   });
 });

@@ -116,7 +116,7 @@ describe('useTemplateBriefs', () => {
     });
 
     await waitFor(() => {
-      expect(result.current.templates).toHaveLength(39);
+      expect(result.current.templates).toHaveLength(42);
     });
     expect(result.current.isLoadingTemplates).toBe(false);
   });
@@ -161,7 +161,7 @@ describe('useTemplateBriefs', () => {
       await result.current.handleResetDefaultTemplates();
     });
     expect(loader).toHaveBeenCalledTimes(2);
-    expect(result.current.templates).toHaveLength(39);
+    expect(result.current.templates).toHaveLength(42);
     expect(showToast).toHaveBeenCalledWith('已恢复内置默认模板');
   });
 

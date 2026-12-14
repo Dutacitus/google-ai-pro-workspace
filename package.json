@@ -1,6 +1,7 @@
 {
   "name": "google-ai-workspace",
   "version": "3.0.0",
+  "license": "MIT",
   "private": true,
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0",
@@ -12,6 +13,9 @@
     "smoke:ext": "node scripts/smoke-check-extension.mjs",
     "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
     "prepare:sidecar:release": "node scripts/prepare-sidecar.mjs --release",
+    "doctor": "node scripts/run-native-host.mjs --doctor",
+    "workspace:doctor": "node scripts/run-native-host.mjs --doctor",
+    "mcp:server": "node scripts/run-native-host.mjs --mcp",
     "dev:desktop": "pnpm build:ext && pnpm prepare:sidecar && pnpm --filter @workspace/desktop-launcher tauri dev",
     "build:desktop": "pnpm build:ext && pnpm prepare:sidecar:release && pnpm --filter @workspace/desktop-launcher tauri build",
     "install:macos": "pnpm build:desktop && node scripts/install-local-app.mjs",

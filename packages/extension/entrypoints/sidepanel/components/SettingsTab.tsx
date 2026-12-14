@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_QUICK_PRESET_TOOLS,
-  MAX_BACKUP_FILE_BYTES,
   DirectPromptLang,
+  DoctorReport,
+  MAX_BACKUP_FILE_BYTES,
   PageCompatibilityReport,
   StorageStatus,
   ThemeMode,
@@ -19,6 +20,7 @@ interface SettingsTabProps {
   allTools: ToolConfig[];
   extensionVersion: string;
   compatReport: PageCompatibilityReport | null;
+  nativeDoctorReport?: DoctorReport | null;
   lowCreditThreshold: number;
   autoOrganizeDownloads: boolean;
   autoSubmitOnDispatch: boolean;
@@ -50,8 +52,10 @@ interface SettingsTabProps {
   onBackfillDrive?: () => void;
   onOpenChromeUrl: (url: ChromeInternalUrl) => void;
   onDiagnoseActiveTab: () => void;
+  onRunFullDoctor?: () => void;
   onReloadExtension: () => void;
   onCopyCompatReport: () => void;
+  onCopySanitizedDoctorPack?: () => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
   onImportRejected?: (reason: string) => void;
@@ -64,6 +68,7 @@ export function SettingsTab({
   allTools,
   extensionVersion,
   compatReport,
+  nativeDoctorReport = null,
   lowCreditThreshold,
   autoOrganizeDownloads,
   autoSubmitOnDispatch,
@@ -90,8 +95,10 @@ export function SettingsTab({
   onBackfillDrive,
   onOpenChromeUrl,
   onDiagnoseActiveTab,
+  onRunFullDoctor,
   onReloadExtension,
   onCopyCompatReport,
+  onCopySanitizedDoctorPack,
   onExportBackup,
   onImportBackup,
   onImportRejected,
@@ -137,17 +144,28 @@ export function SettingsTab({
             marginBottom: 5
           }}
         >
-          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>页面兼容诊断</span>
-          <div style={{ display: 'flex', gap: 4 }}>
+          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>页面兼容与全链路体检</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             <button
               type="button"
               disabled={isWorking}
               onClick={onDiagnoseActiveTab}
-              className="sp-btn sp-btn-solid sp-btn-icon"
+              className="sp-btn sp-btn-ghost sp-btn-icon"
               title="检查当前激活标签页匹配的规则、输入框与发送按钮探测情况"
             >
-              检测当前标签页
+              检测当前页
             </button>
+            {onRunFullDoctor && (
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={onRunFullDoctor}
+                className="sp-btn sp-btn-solid sp-btn-icon"
+                title="联动 Native Host 检查 FFmpeg、通道清单、云盘与最近日志"
+              >
+                🩺 全链路体检
+              </button>
+            )}
             <button
               type="button"
               onClick={onReloadExtension}
@@ -228,6 +246,55 @@ export function SettingsTab({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {nativeDoctorReport && (
+          <div className="sp-card doctor-panel-card">
+            <div className="doctor-panel-head">
+              <span style={{ fontWeight: 600, color: 'var(--accent)' }}>
+                Native Host 体检：正常 {nativeDoctorReport.summary.okCount} / 警告{' '}
+                {nativeDoctorReport.summary.warnCount} / 异常{' '}
+                {nativeDoctorReport.summary.errorCount}
+              </span>
+              {onCopySanitizedDoctorPack && (
+                <button
+                  type="button"
+                  onClick={onCopySanitizedDoctorPack}
+                  className="sp-btn sp-btn-primary sp-btn-icon"
+                >
+                  复制脱敏诊断包
+                </button>
+              )}
+            </div>
+            <div className="doctor-panel-list">
+              {nativeDoctorReport.checks.map((chk) => (
+                <div key={chk.id} className={`doctor-check-item is-${chk.status}`}>
+                  <div style={{ fontWeight: 600 }}>
+                    [{chk.status.toUpperCase()}] {chk.label}
+                  </div>
+                  <div style={{ color: 'var(--text-dim)' }}>{chk.summary}</div>
+                  {chk.fixHint && <div className="doctor-check-hint">建议：{chk.fixHint}</div>}
+                </div>
+              ))}
+            </div>
+            {nativeDoctorReport.recentLogs.length > 0 && (
+              <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 4 }}>
+                已附带最近 {nativeDoctorReport.recentLogs.length} 行脱敏日志（复制诊断包查看完整内容）
+              </div>
+            )}
+          </div>
+        )}
+
+        {!nativeDoctorReport && compatReport && onCopySanitizedDoctorPack && (
+          <div style={{ marginTop: 5, display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={onCopySanitizedDoctorPack}
+              className="sp-btn sp-btn-ghost sp-btn-icon"
+            >
+              复制脱敏诊断包
+            </button>
           </div>
         )}
       </div>

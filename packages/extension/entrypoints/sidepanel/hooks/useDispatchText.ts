@@ -1,5 +1,5 @@
 import { MutableRefObject, useCallback, useRef } from 'react';
-import { ToolId } from '@workspace/shared';
+import { ActionResult, ToolId } from '@workspace/shared';
 import { sendExtMessage } from '../lib/ext-message';
 import type { ToastAction } from './useToast';
 
@@ -21,7 +21,7 @@ export type DispatchTextTo = (
   targetToolId: ToolId,
   text: string,
   opts?: { markStoryboardId?: string; autoSubmit?: boolean }
-) => Promise<void>;
+) => Promise<ActionResult>;
 
 /** 跳转到目标工具并填充；失败时复制到剪贴板并按需提供页面诊断入口 */
 export function useDispatchText(options: DispatchTextOptions): DispatchTextTo {
@@ -30,14 +30,21 @@ export function useDispatchText(options: DispatchTextOptions): DispatchTextTo {
 
   return useCallback<DispatchTextTo>(async (targetToolId, text, opts) => {
     const { isWorkingRef, setIsWorking, showToast } = optionsRef.current;
-    if (!text.trim() || isWorkingRef.current) return;
+    if (!text.trim()) {
+      return { ok: false, message: '内容为空，未派发' };
+    }
+    if (isWorkingRef.current) {
+      return { ok: false, message: '当前有操作正在进行中，请稍候' };
+    }
     const autoSubmit = opts?.autoSubmit ?? optionsRef.current.autoSubmitOnDispatch;
+    isWorkingRef.current = true;
     setIsWorking(true);
     showToast(autoSubmit ? '正在跳转、填充并自动提交...' : '正在跳转并自动填充...');
     const res = await sendExtMessage(
       { type: 'DISPATCH_PROMPT', payload: { targetToolId, text, autoSubmit } },
       DISPATCH_TIMEOUT_MS
     );
+    isWorkingRef.current = false;
     setIsWorking(false);
 
     if (!res.ok) {
@@ -55,7 +62,9 @@ export function useDispatchText(options: DispatchTextOptions): DispatchTextTo {
       const canDiagnose =
         res.code === 'NO_INPUT_ON_PAGE' ||
         res.code === 'LOGIN_REQUIRED' ||
-        res.code === 'TAB_NOT_READY';
+        res.code === 'TAB_NOT_READY' ||
+        res.code === 'RATE_LIMITED' ||
+        res.code === 'QUEUE_FULL';
       showToast(
         msg,
         true,
@@ -63,7 +72,7 @@ export function useDispatchText(options: DispatchTextOptions): DispatchTextTo {
           ? { label: '页面诊断', onClick: () => optionsRef.current.onDiagnose() }
           : undefined
       );
-      return;
+      return res;
     }
 
     const followUp = optionsRef.current.describeFollowUp?.(targetToolId);
@@ -72,5 +81,6 @@ export function useDispatchText(options: DispatchTextOptions): DispatchTextTo {
     if (opts?.markStoryboardId) {
       optionsRef.current.onStoryboardDispatched(opts.markStoryboardId, targetToolId);
     }
+    return res;
   }, []);
 }

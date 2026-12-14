@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { ClipTrimRange } from '@workspace/shared';
 
 export const COMPOSER_MEMORY_KEY = 'composerMemory';
 const MAX_REMEMBERED_NAMES = 500;
@@ -17,6 +18,8 @@ export interface ProjectComposerMemory {
   bgm?: TrackChoice;
   voiceover?: TrackChoice;
   subtitleText?: string;
+  clipTrims?: Record<string, ClipTrimRange>;
+  mutedVideos?: string[];
 }
 
 export interface ComposerSettingsMemory {
@@ -25,6 +28,7 @@ export interface ComposerSettingsMemory {
   crossfadeSec?: number;
   aspectRatio?: string;
   secondsPerImageMode?: string;
+  duckBgm?: boolean;
 }
 
 interface ComposerMemory {
@@ -85,7 +89,7 @@ export function updateComposerSettings(patch: ComposerSettingsMemory) {
 
 export function updateProjectMemory(project: string, patch: ProjectComposerMemory) {
   const next = { ...readProjectMemory(project), ...patch };
-  for (const key of ['videoOrder', 'videoOff', 'imageOrder', 'imageOff'] as const) {
+  for (const key of ['videoOrder', 'videoOff', 'imageOrder', 'imageOff', 'mutedVideos'] as const) {
     next[key] = next[key]?.slice(-MAX_REMEMBERED_NAMES);
   }
   commit({ ...memory, projects: { ...memory.projects, [project]: next } }, true);

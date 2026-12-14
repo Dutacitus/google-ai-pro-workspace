@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type SetStateAction } from 'react';
-import { ProjectMediaEntry } from '@workspace/shared';
+import { ClipTrimRange, ProjectMediaEntry } from '@workspace/shared';
 import {
   type ProjectComposerMemory,
   type TrackChoice,
@@ -10,7 +10,8 @@ import {
   isLikelyVoiceover,
   mergeNameOrder,
   resolveTrackChoice,
-  syncNameListOrder
+  syncNameListOrder,
+  toggleNameInSet
 } from '../media-helpers';
 
 type UpdateMemory = (patch: ProjectComposerMemory) => void;
@@ -135,6 +136,24 @@ export function useComposerSelection(media: ProjectMediaEntry[], currentProject:
     }
   }, [rawVideos.length, images.length]);
 
+  const clipTrims = useMemo(() => memory.clipTrims ?? {}, [memory.clipTrims]);
+  const mutedVideos = useMemo(() => new Set(memory.mutedVideos ?? []), [memory.mutedVideos]);
+
+  const setClipTrim = (filename: string, range: ClipTrimRange | null) => {
+    const next = { ...(memory.clipTrims ?? {}) };
+    if (!range || (range.startSec === undefined && range.endSec === undefined)) {
+      delete next[filename];
+    } else {
+      next[filename] = range;
+    }
+    update({ clipTrims: next });
+  };
+
+  const toggleClipMute = (filename: string) => {
+    const next = toggleNameInSet(mutedVideos, filename);
+    update({ mutedVideos: Array.from(next) });
+  };
+
   return {
     videos,
     slides,
@@ -145,6 +164,10 @@ export function useComposerSelection(media: ProjectMediaEntry[], currentProject:
     composeMode,
     setComposeMode,
     subtitleText: memory.subtitleText ?? '',
-    setSubtitleText: (subtitleText: string) => update({ subtitleText })
+    setSubtitleText: (subtitleText: string) => update({ subtitleText }),
+    clipTrims,
+    setClipTrim,
+    mutedVideos,
+    toggleClipMute
   };
 }

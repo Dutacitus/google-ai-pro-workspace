@@ -5,6 +5,7 @@ import {
   matchToolByUrl,
   NativeActionResult,
   PageCompatibilityReport,
+  PageHealthStatus,
   pushRecentPrompt,
   RecentPromptEntry,
   ToolConfig,
@@ -273,6 +274,23 @@ export async function dispatchPromptToTool(
     return { ok: false, code: 'TAB_NOT_READY', message: '页面暂未就绪，请确认已打开目标工具页' };
   }
   if (!result.ok) {
+    const healthResp = await sendTabMessageWithHeal<NativeActionResult<PageHealthStatus>>(
+      tab.id,
+      { type: 'INSPECT_PAGE_HEALTH' },
+      1,
+      0
+    );
+    const alert = healthResp?.data?.alert;
+    if (alert?.kind === 'rate_limit') {
+      return { ok: false, code: 'RATE_LIMITED', message: alert.text };
+    }
+    if (alert?.kind === 'queue_full') {
+      return { ok: false, code: 'QUEUE_FULL', message: alert.text };
+    }
+    if (alert?.kind === 'login_required') {
+      return { ok: false, code: 'LOGIN_REQUIRED', message: alert.text };
+    }
+
     const afterTab = await chrome.tabs.get(tab.id).catch(() => latestTab);
     const afterUrl = afterTab.url || tabUrl;
     const hint = classifyNonCreationPageHint(target.id, afterUrl);
@@ -288,4 +306,75 @@ export async function dispatchPromptToTool(
   const filledTab = await chrome.tabs.get(tab.id).catch(() => latestTab);
   await enqueueStorageOp(() => rememberToolPage(target.id, filledTab.url || tabUrl));
   return result;
+}
+
+/** 非侵入式探测目标工具页是否存在限流 / 队列满 / 登录异常 */
+export async function checkToolPageHealth(
+  targetToolId: ToolId | undefined,
+  getTools: (includeDisabled?: boolean) => Promise<ToolConfig[]>
+): Promise<NativeActionResult<PageHealthStatus>> {
+  const tools = await getTools(true);
+  let tab: chrome.tabs.Tab | undefined;
+  if (targetToolId) {
+    const target = tools.find((t) => t.id === targetToolId);
+    if (!target) {
+      return {
+        ok: true,
+        message: '未找到目标工具配置',
+        data: { url: '', alert: null, submitReady: false }
+      };
+    }
+    tab = await findExistingToolTab(target);
+  } else {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    tab = active;
+  }
+
+  if (!tab?.id) {
+    return {
+      ok: true,
+      message: '尚未打开目标工具标签页',
+      data: { url: '', alert: null, submitReady: false }
+    };
+  }
+
+  const url = tab.url || '';
+  if (url.startsWith('https://accounts.google.com')) {
+    return {
+      ok: true,
+      code: 'LOGIN_REQUIRED',
+      message: '当前停留在 Google 登录页，请先完成账号登录',
+      data: {
+        url,
+        alert: {
+          kind: 'login_required',
+          text: '当前停留在 Google 登录页，请先完成账号登录'
+        },
+        submitReady: false
+      }
+    };
+  }
+
+  if (!url.startsWith('https://')) {
+    return {
+      ok: true,
+      message: '当前标签页不是 HTTPS 工具页',
+      data: { url, alert: null, submitReady: false }
+    };
+  }
+
+  const resp = await sendTabMessageWithHeal<NativeActionResult<PageHealthStatus>>(
+    tab.id,
+    { type: 'INSPECT_PAGE_HEALTH' },
+    2,
+    200
+  );
+  if (resp?.data) {
+    return { ok: true, message: resp.message, data: resp.data };
+  }
+  return {
+    ok: true,
+    message: '页面健康检查未响应',
+    data: { url, alert: null, submitReady: false }
+  };
 }

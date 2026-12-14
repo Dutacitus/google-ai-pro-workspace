@@ -9,12 +9,15 @@ import {
   updateExtensionIdDraft
 } from './extension-id-draft';
 import { AdvancedSettingsCard } from './components/AdvancedSettingsCard';
+import { DoctorPanel } from './components/DoctorPanel';
 import { HealthWizardCard } from './components/HealthWizardCard';
 import { ProfileCard } from './components/ProfileCard';
 import {
   AppSettings,
   DashboardState,
+  DoctorReport,
   GoogleDriveStatus,
+  McpConfigSnippet,
   ProfileDashboardItem,
   RuntimeStatus,
   ThemeMode
@@ -48,6 +51,10 @@ export default function App() {
 
   const [showAddProfile, setShowAddProfile] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [doctorOpen, setDoctorOpen] = useState(false);
+  const [doctorLoading, setDoctorLoading] = useState(false);
+  const [doctorReport, setDoctorReport] = useState<DoctorReport | null>(null);
+  const [mcpSnippet, setMcpSnippet] = useState<McpConfigSnippet | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -286,9 +293,67 @@ export default function App() {
       const msg = await invoke<string>('save_and_bind_extension', { extensionId: targetId });
       setExtIdState(commitSavedExtensionId(targetId));
       await init(true);
+      setMcpSnippet(null);
       report(msg);
     } catch (err) {
       report(String(err), true);
+    }
+  };
+
+  const handleLoadMcpSnippet = useCallback(async () => {
+    try {
+      const snippet = await invoke<McpConfigSnippet>('get_mcp_config_snippet');
+      setMcpSnippet(snippet);
+    } catch (err) {
+      report(`获取 MCP 配置失败：${String(err)}`, true);
+    }
+  }, [report]);
+
+  useEffect(() => {
+    if (!showAdvanced || mcpSnippet) return;
+    void handleLoadMcpSnippet();
+  }, [handleLoadMcpSnippet, mcpSnippet, showAdvanced]);
+
+  const handleCopyMcpSnippet = async () => {
+    if (!mcpSnippet) return;
+    try {
+      await navigator.clipboard.writeText(mcpSnippet.jsonSnippet);
+      report('已复制本地 MCP Server 配置 JSON');
+    } catch {
+      report('剪贴板写入失败，请手动复制配置片段', true);
+    }
+  };
+
+  const handleRunDoctor = async () => {
+    setDoctorOpen(true);
+    setDoctorLoading(true);
+    try {
+      const res = await invoke<DoctorReport>('run_workspace_doctor');
+      setDoctorReport(res);
+      if (res.summary.errorCount > 0) {
+        report(
+          `体检发现 ${res.summary.errorCount} 项异常、${res.summary.warnCount} 项警告`,
+          true
+        );
+      } else if (res.summary.warnCount > 0) {
+        report(`体检完成：${res.summary.okCount} 项正常，${res.summary.warnCount} 项警告`);
+      } else {
+        report(`体检全部通过（${res.summary.okCount} 项正常）`);
+      }
+    } catch (err) {
+      report(`执行体检失败：${String(err)}`, true);
+    } finally {
+      setDoctorLoading(false);
+    }
+  };
+
+  const handleCopyDoctorReport = async () => {
+    if (!doctorReport) return;
+    try {
+      await navigator.clipboard.writeText(doctorReport.markdownReport);
+      report('已复制脱敏体检报告（Markdown）');
+    } catch {
+      report('剪贴板写入失败，请手动复制', true);
     }
   };
 
@@ -370,6 +435,20 @@ export default function App() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button
             type="button"
+            onClick={() => {
+              if (doctorOpen && doctorReport) {
+                setDoctorOpen(false);
+              } else {
+                void handleRunDoctor();
+              }
+            }}
+            className={`dl-btn ${doctorOpen ? 'dl-btn-primary' : 'dl-btn-ghost'}`}
+            title="运行全链路环境体检（支持一键复制脱敏报告）"
+          >
+            🩺 体检
+          </button>
+          <button
+            type="button"
             onClick={cycleThemeMode}
             className="dl-btn dl-btn-ghost"
             aria-label="切换界面主题"
@@ -406,6 +485,16 @@ export default function App() {
           onBindNative={handleBindNative}
           onCopyExtPath={handleCopyExtPath}
           onOpenExtDir={handleOpenExtDir}
+        />
+      )}
+
+      {doctorOpen && (
+        <DoctorPanel
+          report={doctorReport}
+          loading={doctorLoading}
+          onRefresh={() => void handleRunDoctor()}
+          onCopyReport={() => void handleCopyDoctorReport()}
+          onClose={() => setDoctorOpen(false)}
         />
       )}
 
@@ -508,6 +597,7 @@ export default function App() {
             expectedExtDir={expectedExtDir}
             openAllOnLaunch={openAllOnLaunch}
             driveStatus={driveStatus}
+            mcpSnippet={mcpSnippet}
             onOpenExtDir={() => void handleOpenExtDir()}
             onCopyExtPath={() => void handleCopyExtPath()}
             onExtIdDraftChange={(val) =>
@@ -519,6 +609,8 @@ export default function App() {
             onToggleDriveSync={(syncEnabled, moveDownloads) =>
               void handleToggleDriveSync(syncEnabled, moveDownloads)
             }
+            onLoadMcpSnippet={() => void handleLoadMcpSnippet()}
+            onCopyMcpSnippet={() => void handleCopyMcpSnippet()}
           />
         )}
 

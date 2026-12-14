@@ -15,7 +15,9 @@ export function ComposeOptionsRow({ composeMode, settings }: ComposeOptionsRowPr
     aspectRatio,
     setAspectRatio,
     secondsPerImageMode,
-    setSecondsPerImageMode
+    setSecondsPerImageMode,
+    duckBgm,
+    setDuckBgm
   } = settings;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 6 }}>
@@ -75,6 +77,20 @@ export function ComposeOptionsRow({ composeMode, settings }: ComposeOptionsRowPr
           <option value="5">5s/张</option>
           <option value="8">8s/张</option>
         </select>
+      )}
+      {composeMode === 'video' && (
+        <label
+          className="batch-cfg-check"
+          style={{ fontSize: 10, color: 'var(--text-muted)' }}
+          title="检测到片段原声或配音时自动压低背景音乐音量（FFmpeg sidechaincompress）"
+        >
+          <input
+            type="checkbox"
+            checked={duckBgm}
+            onChange={(e) => setDuckBgm(e.target.checked)}
+          />
+          <span>BGM 闪避</span>
+        </label>
       )}
     </div>
   );

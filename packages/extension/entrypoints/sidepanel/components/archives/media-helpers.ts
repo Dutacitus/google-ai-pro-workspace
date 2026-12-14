@@ -1,4 +1,5 @@
 import {
+  ClipTrimRange,
   ComposeExportPreset,
   ComposeVideoPayload,
   formatBytes,
@@ -82,6 +83,7 @@ export function buildComposeOptions(input: {
   crossfadeSec: number;
   bgmVolumePct: number;
   aspectRatio: AspectRatioOption;
+  duckBgm?: boolean;
 }) {
   return {
     audioFilename: input.audioFilename || undefined,
@@ -90,7 +92,8 @@ export function buildComposeOptions(input: {
     crossfadeSec: input.transition === 'none' ? 0 : input.crossfadeSec,
     bgmVolume: input.bgmVolumePct / 100,
     transition: input.transition,
-    aspectRatio: input.aspectRatio
+    aspectRatio: input.aspectRatio,
+    ...(input.duckBgm ? { duckBgm: true } : {})
   };
 }
 
@@ -234,13 +237,28 @@ function buildTimelineFromDurations(
   };
 }
 
+export function effectiveClipDurationSec(rawDur: number, trim?: ClipTrimRange): number {
+  const safeRaw = Math.max(0.1, rawDur);
+  if (!trim) return safeRaw;
+  const start =
+    typeof trim.startSec === 'number' && Number.isFinite(trim.startSec)
+      ? Math.max(0, Math.min(safeRaw - 0.1, trim.startSec))
+      : 0;
+  const end =
+    typeof trim.endSec === 'number' && Number.isFinite(trim.endSec)
+      ? Math.max(start + 0.1, Math.min(safeRaw, trim.endSec))
+      : safeRaw;
+  return Math.max(0.1, end - start);
+}
+
 export function buildVideoTimelineSummary(
   selectedVideos: string[],
   metaMap: Map<string, ProjectMediaEntry>,
   transition: TransitionOption,
   crossfadeSec: number,
   voiceoverSec?: number,
-  bgmSec?: number
+  bgmSec?: number,
+  clipTrims?: Record<string, ClipTrimRange>
 ): ComposeTimelineSummary | null {
   if (selectedVideos.length === 0) return null;
   const durationsReady = selectedVideos.every((n) => (metaMap.get(n)?.durationSec ?? 0) > 0);
@@ -248,7 +266,7 @@ export function buildVideoTimelineSummary(
   return buildTimelineFromDurations(
     selectedVideos.map((name) => ({
       label: name,
-      durationSec: metaMap.get(name)?.durationSec ?? 5
+      durationSec: effectiveClipDurationSec(metaMap.get(name)?.durationSec ?? 5, clipTrims?.[name])
     })),
     transition,
     crossfadeSec,

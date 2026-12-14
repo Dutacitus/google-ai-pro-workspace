@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import {
+  ClipTrimRange,
   ColabComposePlan,
   ComposeImageVideoPayload,
   ComposeProgressEvent,
@@ -11,13 +12,14 @@ import {
   RecentDownloadCandidate,
   StorageStatus
 } from '@workspace/shared';
-import type { AudioPreviewState } from '../../hooks/useProjectMedia';
+import type { AudioPreviewState, ContactSheetState } from '../../hooks/useProjectMedia';
 import { AudioToolsSection } from './AudioToolsSection';
 import { AudioTrackSelectors } from './composer/AudioTrackSelectors';
 import { ComposeOptionsRow } from './composer/ComposeOptionsRow';
 import { ComposePresetBar } from './composer/ComposePresetBar';
 import { ComposeProgressBox } from './composer/ComposeProgressBox';
 import { ComposeSubmitButton } from './composer/ComposeSubmitButton';
+import { ContactSheetModal } from './composer/ContactSheetModal';
 import { EmptySelectionHint } from './composer/EmptySelectionHint';
 import { HiddenMediaList } from './composer/HiddenMediaList';
 import { ImportDrawer } from './composer/ImportDrawer';
@@ -49,9 +51,16 @@ interface MediaComposerPanelProps {
   composeProgress?: ComposeProgressEvent | null;
   audioPreview?: AudioPreviewState | null;
   isProcessingAudio?: boolean;
+  contactSheet?: ContactSheetState | null;
   onComposeVideo: (payload: ComposeVideoPayload) => void;
   onComposeImageVideo: (payload: ComposeImageVideoPayload) => void;
   onCancelCompose?: () => void;
+  onGenerateContactSheet?: (
+    project: string,
+    filename: string,
+    opts?: { cols?: number; rows?: number; editable?: boolean }
+  ) => void;
+  onCloseContactSheet?: () => void;
   onLoadAudioPreview?: (project: string, filename: string) => void;
   onCloseAudioPreview?: () => void;
   onProcessAudio?: (payload: ProcessAudioPayload) => void;
@@ -83,9 +92,12 @@ export function MediaComposerPanel({
   composeProgress,
   audioPreview,
   isProcessingAudio = false,
+  contactSheet,
   onComposeVideo,
   onComposeImageVideo,
   onCancelCompose,
+  onGenerateContactSheet,
+  onCloseContactSheet,
   onLoadAudioPreview,
   onCloseAudioPreview,
   onProcessAudio,
@@ -114,7 +126,11 @@ export function MediaComposerPanel({
     composeMode,
     setComposeMode,
     subtitleText,
-    setSubtitleText
+    setSubtitleText,
+    clipTrims,
+    setClipTrim,
+    mutedVideos,
+    toggleClipMute
   } = useComposerSelection(media, currentProject);
   const settings = useComposeSettings();
   const presets = useComposePresets();
@@ -138,7 +154,8 @@ export function MediaComposerPanel({
         transition,
         crossfadeSec,
         selectedVoiceoverDur,
-        selectedBgmDur
+        selectedBgmDur,
+        clipTrims
       );
     }
     return buildImageTimelineSummary(
@@ -150,6 +167,7 @@ export function MediaComposerPanel({
       selectedBgmDur
     );
   }, [
+    clipTrims,
     composeMode,
     crossfadeSec,
     secondsPerImageMode,
@@ -162,6 +180,19 @@ export function MediaComposerPanel({
     videos.selectedOrdered
   ]);
 
+  const activeClipTrims = useMemo(() => {
+    const out: Record<string, ClipTrimRange> = {};
+    for (const name of videos.selectedOrdered) {
+      if (clipTrims[name]) out[name] = clipTrims[name];
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }, [clipTrims, videos.selectedOrdered]);
+
+  const activeMutedVideos = useMemo(() => {
+    const out = videos.selectedOrdered.filter((name) => mutedVideos.has(name));
+    return out.length > 0 ? out : undefined;
+  }, [mutedVideos, videos.selectedOrdered]);
+
   // 项目里还没有任何视频时不带计划，笔记本按云盘目录内容合成（或引导上传）
   const hasProjectVideo = [...media, ...hiddenMedia].some(
     (m) => m.kind === 'video' && !m.isOutput
@@ -169,6 +200,8 @@ export function MediaComposerPanel({
   const colabPlan: ColabComposePlan | undefined = hasProjectVideo
     ? {
         videoFilenames: videos.selectedOrdered,
+        ...(activeClipTrims ? { clipTrims: activeClipTrims } : {}),
+        ...(activeMutedVideos ? { mutedVideos: activeMutedVideos } : {}),
         ...buildComposeOptions({
           ...settings,
           audioFilename: selectedAudio,
@@ -343,6 +376,20 @@ export function MediaComposerPanel({
                 setOrder={videos.setOrderedNames}
                 setSelected={videos.setSelected}
                 previewTitle="播放预览"
+                isWorking={isWorking}
+                clipTrims={clipTrims}
+                mutedVideos={mutedVideos}
+                onToggleMute={toggleClipMute}
+                onInspectFrames={
+                  onGenerateContactSheet
+                    ? (filename) =>
+                        onGenerateContactSheet(currentProject, filename, {
+                          cols: 4,
+                          rows: 3,
+                          editable: true
+                        })
+                    : undefined
+                }
                 onOpenArchiveFile={onOpenArchiveFile}
                 onRevealArchiveFile={onRevealArchiveFile}
                 onHideMedia={onHideMedia}
@@ -445,6 +492,8 @@ export function MediaComposerPanel({
             audioFilename={selectedAudio}
             subtitleText={subtitleText}
             settings={settings}
+            clipTrims={activeClipTrims}
+            mutedVideos={activeMutedVideos}
             totalDurationSec={timelineSummary?.totalDurationSec}
             progressPct={progressPct}
             isComposing={isComposing}
@@ -464,9 +513,26 @@ export function MediaComposerPanel({
       {/* 纯音频项目中也展示音频试听/裁剪工作室 */}
       {!hasVisuals && audios.length > 0 && audioTools}
 
+      {contactSheet && contactSheet.project === currentProject && onCloseContactSheet && (
+        <ContactSheetModal
+          sheet={contactSheet}
+          currentTrim={clipTrims[contactSheet.filename]}
+          onUpdateTrim={setClipTrim}
+          onOpenArchiveFile={onOpenArchiveFile}
+          onClose={onCloseContactSheet}
+        />
+      )}
+
       <OutputRecords
         currentProject={currentProject}
         outputs={outputs}
+        isWorking={isWorking}
+        onInspectOutputFrames={
+          onGenerateContactSheet
+            ? (proj, filename) =>
+                onGenerateContactSheet(proj, filename, { cols: 3, rows: 3, editable: false })
+            : undefined
+        }
         onOpenArchiveFile={onOpenArchiveFile}
         onRevealArchiveFile={onRevealArchiveFile}
         onHideMedia={onHideMedia}

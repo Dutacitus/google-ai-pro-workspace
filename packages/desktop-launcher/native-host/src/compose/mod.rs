@@ -1,9 +1,11 @@
 mod audio;
+mod frames;
 mod probe;
 mod runner;
 mod srt;
 
 pub(crate) use audio::handle_process_audio;
+pub(crate) use frames::handle_generate_contact_sheet;
 pub(crate) use probe::{
     normalize_transition, probe_audio_duration, probe_video_meta_opt, VideoClipMeta,
 };
@@ -15,13 +17,40 @@ pub(crate) use runner::{execute_ffmpeg_compose, CancelCheck, FfmpegComposeJob, P
 pub(crate) use srt::build_srt_content;
 use srt::{escape_ffmpeg_subtitles_path, write_optional_srt_file};
 
-use crate::protocol::{ComposeImageVideoPayload, ComposeVideoPayload, NativeResponse};
+use crate::protocol::{
+    ClipTrimRange, ComposeImageVideoPayload, ComposeVideoPayload, NativeResponse,
+};
 use crate::util::{
     current_timestamp_label, find_ffmpeg_bin, find_ffprobe_bin, find_matching_file_in_dir,
     sanitize_project, unique_dest_path, unique_tmp_path, validate_existing_filename,
 };
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+fn sanitize_clip_trim(raw: Option<&ClipTrimRange>, raw_dur: f64) -> Option<(f64, f64)> {
+    let r = raw?;
+    if r.start_sec.is_none() && r.end_sec.is_none() {
+        return None;
+    }
+    let start = r
+        .start_sec
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0)
+        .min((raw_dur - 0.3).max(0.0));
+    let end = r
+        .end_sec
+        .filter(|v| v.is_finite() && *v > start + 0.25)
+        .unwrap_or(raw_dur)
+        .min(raw_dur);
+    if end - start < 0.3 {
+        return None;
+    }
+    if start <= 0.01 && end >= raw_dur - 0.01 {
+        return None;
+    }
+    Some((start, end))
+}
 
 fn compute_effective_xfade(
     metas: &[VideoClipMeta],
@@ -63,6 +92,7 @@ struct AudioSubtitleOutputConfig<'a> {
     output_path: &'a Path,
     total_dur: f64,
     bgm_volume: f64,
+    duck_bgm: bool,
 }
 
 pub(crate) struct ComposeRenderOptions<'a> {
@@ -74,6 +104,8 @@ pub(crate) struct ComposeRenderOptions<'a> {
     pub(crate) bgm_volume: f64,
     pub(crate) transition: Option<&'a str>,
     pub(crate) aspect_ratio: Option<&'a str>,
+    pub(crate) clip_trims: Option<&'a [Option<(f64, f64)>]>,
+    pub(crate) duck_bgm: bool,
 }
 
 fn append_audio_subtitle_and_output_args(
@@ -91,35 +123,60 @@ fn append_audio_subtitle_and_output_args(
     }
 
     let total_dur = cfg.total_dur;
-    let mut audio_labels = Vec::new();
+    let mut fg_labels = Vec::new();
     if let Some(clip_lbl) = cfg.clip_audio_label {
-        audio_labels.push(clip_lbl);
+        fg_labels.push(clip_lbl);
     }
     if let Some(vi) = cfg.vo_idx {
         filters.push(format!(
             "[{vi}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS[voa]"
         ));
-        audio_labels.push("[voa]".to_string());
+        fg_labels.push("[voa]".to_string());
     }
-    if let Some(bi) = cfg.bgm_idx {
+    let has_bgm = if let Some(bi) = cfg.bgm_idx {
         let vol = cfg.bgm_volume.clamp(0.05, 1.5);
         let fade_dur = 1.5_f64.min(total_dur / 3.0).max(0.1);
         let fade_st = (total_dur - fade_dur).max(0.0);
         filters.push(format!(
             "[{bi}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS,volume={vol:.2},afade=t=out:st={fade_st:.3}:d={fade_dur:.3}[bgma]"
         ));
-        audio_labels.push("[bgma]".to_string());
-    }
+        true
+    } else {
+        false
+    };
 
-    let a_out = match audio_labels.len() {
-        0 => None,
-        1 => Some(audio_labels.remove(0)),
-        n => {
-            let joined = audio_labels.join("");
+    let a_out = if has_bgm && cfg.duck_bgm && !fg_labels.is_empty() {
+        if fg_labels.len() == 1 {
+            filters.push(format!("{}asplit=2[fg_mix][fg_sc]", fg_labels[0]));
+        } else {
+            let joined = fg_labels.join("");
             filters.push(format!(
-                "{joined}amix=inputs={n}:duration=longest:dropout_transition=2:normalize=0,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS[aout]"
+                "{joined}amix=inputs={}:duration=longest:dropout_transition=2:normalize=0,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS,asplit=2[fg_mix][fg_sc]",
+                fg_labels.len()
             ));
-            Some("[aout]".to_string())
+        }
+        filters.push(
+            "[bgma][fg_sc]sidechaincompress=threshold=0.04:ratio=6:attack=30:release=250:makeup=1[bgmd]".to_string(),
+        );
+        filters.push(format!(
+            "[fg_mix][bgmd]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS[aout]"
+        ));
+        Some("[aout]".to_string())
+    } else {
+        let mut audio_labels = fg_labels;
+        if has_bgm {
+            audio_labels.push("[bgma]".to_string());
+        }
+        match audio_labels.len() {
+            0 => None,
+            1 => Some(audio_labels.remove(0)),
+            n => {
+                let joined = audio_labels.join("");
+                filters.push(format!(
+                    "{joined}amix=inputs={n}:duration=longest:dropout_transition=2:normalize=0,atrim=0:{total_dur:.3},asetpts=PTS-STARTPTS[aout]"
+                ));
+                Some("[aout]".to_string())
+            }
         }
     };
 
@@ -191,13 +248,17 @@ pub(crate) fn build_ffmpeg_compose_args(
 
     let mut filters = Vec::new();
     for i in 0..video_paths.len() {
+        let trim_prefix = match opts.clip_trims.and_then(|t| t.get(i)).copied().flatten() {
+            Some((st, en)) => format!("trim=start={st:.3}:end={en:.3},setpts=PTS-STARTPTS,"),
+            None => String::new(),
+        };
         if crop_mode {
             filters.push(format!(
-                "[{i}:v]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1,fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{i}]"
+                "[{i}:v]{trim_prefix}scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1,fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{i}]"
             ));
         } else {
             filters.push(format!(
-                "[{i}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{i}]"
+                "[{i}:v]{trim_prefix}scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{i}]"
             ));
         }
     }
@@ -235,8 +296,12 @@ pub(crate) fn build_ffmpeg_compose_args(
     let clip_audio_label = if any_clip_audio {
         for (i, meta) in metas.iter().enumerate() {
             if meta.has_audio {
+                let atrim_prefix = match opts.clip_trims.and_then(|t| t.get(i)).copied().flatten() {
+                    Some((st, en)) => format!("atrim=start={st:.3}:end={en:.3},asetpts=PTS-STARTPTS,"),
+                    None => String::new(),
+                };
                 filters.push(format!(
-                    "[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:{:.3},asetpts=PTS-STARTPTS[a{i}]",
+                    "[{i}:a]{atrim_prefix}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:{:.3},asetpts=PTS-STARTPTS[a{i}]",
                     meta.duration
                 ));
             } else {
@@ -287,6 +352,7 @@ pub(crate) fn build_ffmpeg_compose_args(
             output_path: opts.output_path,
             total_dur,
             bgm_volume: opts.bgm_volume,
+            duck_bgm: opts.duck_bgm,
         },
     );
 
@@ -394,6 +460,7 @@ pub(crate) fn build_ffmpeg_image_compose_args(
             output_path: opts.output_path,
             total_dur,
             bgm_volume: opts.bgm_volume,
+            duck_bgm: opts.duck_bgm,
         },
     );
 
@@ -520,9 +587,27 @@ pub(crate) fn handle_compose_project_video_with_progress(
         return NativeResponse::err(e);
     }
 
-    let metas: Vec<VideoClipMeta> = video_paths
+    let mut metas: Vec<VideoClipMeta> = video_paths
         .iter()
         .map(|p| probe_video_clip(ffprobe_bin.as_deref(), p))
+        .collect();
+
+    let muted_set: HashSet<&str> = payload.muted_videos.iter().map(|s| s.as_str()).collect();
+    let resolved_trims: Vec<Option<(f64, f64)>> = payload
+        .video_filenames
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            if muted_set.contains(name.as_str()) {
+                metas[i].has_audio = false;
+            }
+            let raw_dur = metas[i].duration;
+            let trimmed = sanitize_clip_trim(payload.clip_trims.get(name), raw_dur);
+            if let Some((st, en)) = trimmed {
+                metas[i].duration = en - st;
+            }
+            trimmed
+        })
         .collect();
 
     let out_name = format!("final-{}.mp4", current_timestamp_label());
@@ -536,6 +621,7 @@ pub(crate) fn handle_compose_project_video_with_progress(
 
     let crossfade_sec = payload.crossfade_sec.unwrap_or(0.5).clamp(0.0, 2.0);
     let bgm_volume = payload.bgm_volume.unwrap_or(0.45);
+    let duck_bgm = payload.duck_bgm.unwrap_or(false);
     let (_, effective_xf) =
         compute_effective_xfade(&metas, crossfade_sec, payload.transition.as_deref());
     let total_dur = compute_video_total_duration(&metas, effective_xf);
@@ -558,6 +644,8 @@ pub(crate) fn handle_compose_project_video_with_progress(
             bgm_volume,
             transition: payload.transition.as_deref(),
             aspect_ratio: payload.aspect_ratio.as_deref(),
+            clip_trims: Some(&resolved_trims),
+            duck_bgm,
         },
     );
 
@@ -731,6 +819,8 @@ pub(crate) fn handle_compose_image_video_with_progress(
             bgm_volume,
             transition: payload.transition.as_deref(),
             aspect_ratio: payload.aspect_ratio.as_deref(),
+            clip_trims: None,
+            duck_bgm: false,
         },
     );
 

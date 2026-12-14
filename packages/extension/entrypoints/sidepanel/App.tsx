@@ -8,6 +8,7 @@ import { TabBar } from './components/TabBar';
 import { ToastBar } from './components/ToastBar';
 import { WorkspaceTab } from './components/WorkspaceTab';
 import { useArchives } from './hooks/useArchives';
+import { useBatchQueueRunner } from './hooks/useBatchQueueRunner';
 import { useDispatchText } from './hooks/useDispatchText';
 import { useDraft } from './hooks/useDraft';
 import { useProjectMedia } from './hooks/useProjectMedia';
@@ -135,6 +136,23 @@ export default function App() {
     showToast
   });
   markStoryboardDoneRef.current = storyboardHook.markStoryboardDone;
+  const pullInboxRef = storyboardHook.pullStoryboardInbox;
+
+  const batchRunner = useBatchQueueRunner({
+    storyboardItems: storyboardHook.storyboardItems,
+    queueTargetTool: storyboardHook.queueTargetTool,
+    dispatchTextTo,
+    showToast
+  });
+
+  useEffect(() => {
+    void pullInboxRef(true);
+    const onFocus = () => {
+      void pullInboxRef(true);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [pullInboxRef]);
 
   const mediaHook = useProjectMedia({
     currentProject,
@@ -151,6 +169,8 @@ export default function App() {
 
   const toolsHook = useToolsAndBackup({
     ...preferences,
+    extensionVersion,
+    currentProject,
     allTools: data.allTools,
     customToolsState: data.customToolsState,
     setCustomToolsState: data.setCustomToolsState,
@@ -210,7 +230,9 @@ export default function App() {
 
   const handleSelectTab = (tab: TabKey) => {
     setActiveTab(tab);
-    if (tab === 'archives') {
+    if (tab === 'storyboard') {
+      void storyboardHook.pullStoryboardInbox(true);
+    } else if (tab === 'archives') {
       if (archiveHook.archiveFiles.length === 0) void archiveHook.handleRefreshArchives();
       void mediaHook.refreshProjectMedia(currentProject);
     }
@@ -301,6 +323,7 @@ export default function App() {
             preferences={preferences}
             templateHook={templateHook}
             storyboardHook={storyboardHook}
+            batchRunner={batchRunner}
             dispatchTextTo={dispatchTextTo}
             onGrabAndSplit={actions.grabAndSplit}
             showToast={showToast}

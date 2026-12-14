@@ -238,7 +238,7 @@ describe('DEFAULT_PROMPT_TEMPLATES and mergeDefaultTemplates', () => {
   it('maintains unique IDs, all legacy IDs, domain breakdown, presets, and valid categories/descriptions', () => {
     const ids = DEFAULT_PROMPT_TEMPLATES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(39);
+    expect(ids.length).toBe(42);
 
     for (const legacyId of Object.keys(LEGACY_DEFAULT_TEMPLATE_CONTENTS)) {
       expect(ids).toContain(legacyId);
@@ -275,11 +275,11 @@ describe('DEFAULT_PROMPT_TEMPLATES and mergeDefaultTemplates', () => {
       expect(tpl.name).not.toMatch(/\{\{[^}]+\}\}/);
       expect(tpl.description).not.toMatch(/\{\{[^}]+\}\}/);
     }
-    expect(domainCounts).toEqual({ video: 18, music: 14, image: 5, text: 2 });
-    expect(bilingualCount).toBe(13);
+    expect(domainCounts).toEqual({ video: 21, music: 14, image: 5, text: 2 });
+    expect(bilingualCount).toBe(14);
   });
 
-  it('audits all 39 built-in templates in Chinese default and 13 bilingual variants in English mode', () => {
+  it('audits all 42 built-in templates in Chinese default and 14 bilingual variants in English mode', () => {
     for (const tpl of DEFAULT_PROMPT_TEMPLATES) {
       const zhVariant = resolveTemplateVariant(tpl, 'zh');
       expect(zhVariant.lang).toBe('zh');

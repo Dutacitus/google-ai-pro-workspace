@@ -12,7 +12,7 @@ import {
   StorageStatus,
   ToolConfig
 } from '@workspace/shared';
-import type { AudioPreviewState } from '../hooks/useProjectMedia';
+import type { AudioPreviewState, ContactSheetState } from '../hooks/useProjectMedia';
 import { ArchiveFilesSection } from './archives/ArchiveFilesSection';
 import { MediaComposerPanel } from './archives/MediaComposerPanel';
 
@@ -43,11 +43,18 @@ export interface ArchivesTabProps {
   composeProgress?: ComposeProgressEvent | null;
   audioPreview?: AudioPreviewState | null;
   isProcessingAudio?: boolean;
+  contactSheet?: ContactSheetState | null;
   onRefreshArchives: () => void;
   onRefreshMedia: () => void;
   onComposeVideo: (payload: ComposeVideoPayload) => void;
   onComposeImageVideo: (payload: ComposeImageVideoPayload) => void;
   onCancelCompose?: () => void;
+  onGenerateContactSheet?: (
+    project: string,
+    filename: string,
+    opts?: { cols?: number; rows?: number; editable?: boolean }
+  ) => void;
+  onCloseContactSheet?: () => void;
   onLoadAudioPreview?: (project: string, filename: string) => void;
   onCloseAudioPreview?: () => void;
   onProcessAudio?: (payload: ProcessAudioPayload) => void;
@@ -86,11 +93,14 @@ export function ArchivesTab({
   composeProgress,
   audioPreview,
   isProcessingAudio = false,
+  contactSheet,
   onRefreshArchives,
   onRefreshMedia,
   onComposeVideo,
   onComposeImageVideo,
   onCancelCompose,
+  onGenerateContactSheet,
+  onCloseContactSheet,
   onLoadAudioPreview,
   onCloseAudioPreview,
   onProcessAudio,
@@ -218,9 +228,12 @@ export function ArchivesTab({
         composeProgress={composeProgress}
         audioPreview={audioPreview}
         isProcessingAudio={isProcessingAudio}
+        contactSheet={contactSheet}
         onComposeVideo={onComposeVideo}
         onComposeImageVideo={onComposeImageVideo}
         onCancelCompose={onCancelCompose}
+        onGenerateContactSheet={onGenerateContactSheet}
+        onCloseContactSheet={onCloseContactSheet}
         onLoadAudioPreview={onLoadAudioPreview}
         onCloseAudioPreview={onCloseAudioPreview}
         onProcessAudio={onProcessAudio}
